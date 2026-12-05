@@ -77,3 +77,12 @@ html, body, #root {
   display: block;
 }
 
+
+/* 📐 Spreadsheet: keep each row exactly as tall as the workbook model says.
+   Syncfusion draws the green selection box from the model's row heights, but a table row
+   grows to fit its text. Cell font is "Calibri"; where it is missing (Chinese text, Linux/Mac)
+   the fallback font's "normal" line-height is taller, the row stretches by a pixel or two,
+   and the box drifts further off the lower you go. A fixed line-height stops that. */
+.e-spreadsheet .e-sheet .e-table tr .e-cell {
+  line-height: 1;
+}

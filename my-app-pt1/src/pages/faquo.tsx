@@ -2,6 +2,7 @@
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import { SpreadsheetComponent, SheetsDirective, SheetDirective } from '@syncfusion/ej2-react-spreadsheet';
 import '../config/syncfusionLicense';
+import '../utils/sumproductArray';
 import { useT } from '../i18n/useI18n';
 import dict from '../i18n/locales/faquo';
 import { useSyncfusionLocale } from '../i18n/syncfusion';

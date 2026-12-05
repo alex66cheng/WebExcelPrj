@@ -1,0 +1,1983 @@
+{
+  "source": "AAA-schema-spec.xlsx",
+  "tables": [
+    {
+      "table": "CUSTOMER_MASTER",
+      "slug": "customs",
+      "label": "Customs",
+      "description": "客戶本身資料，不包含特定料號資訊。",
+      "pk": [
+        "CustomerNo"
+      ],
+      "unique": [],
+      "display": [
+        "CustomerNo",
+        "CustomerName"
+      ],
+      "columns": [
+        {
+          "name": "CustomerNo",
+          "sqlType": "VARCHAR(30)",
+          "kind": "text",
+          "maxLength": 30,
+          "desc": "客戶編號",
+          "pk": true,
+          "identity": false,
+          "notNull": true,
+          "default": null
+        },
+        {
+          "name": "CustomerName",
+          "sqlType": "NVARCHAR(300)",
+          "kind": "text",
+          "maxLength": 300,
+          "desc": "客戶名稱",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": null
+        },
+        {
+          "name": "CountryCode",
+          "sqlType": "CHAR(2)",
+          "kind": "text",
+          "maxLength": 2,
+          "desc": "客戶所在國家 ISO Alpha-2 代碼",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "Address",
+          "sqlType": "NVARCHAR(1000)",
+          "kind": "text",
+          "maxLength": 1000,
+          "desc": "客戶主要地址",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "TaxNo",
+          "sqlType": "VARCHAR(50)",
+          "kind": "text",
+          "maxLength": 50,
+          "desc": "客戶稅籍／統一編號",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "ActiveFlag",
+          "sqlType": "BIT",
+          "kind": "bool",
+          "maxLength": null,
+          "desc": "是否有效",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": 1
+        },
+        {
+          "name": "CreatedAt",
+          "sqlType": "DATETIME2(0)",
+          "kind": "datetime",
+          "maxLength": null,
+          "desc": "建立時間",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": "now"
+        },
+        {
+          "name": "UpdatedAt",
+          "sqlType": "DATETIME2(0)",
+          "kind": "datetime",
+          "maxLength": null,
+          "desc": "最後更新時間",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        }
+      ]
+    },
+    {
+      "table": "PARTS_MASTER",
+      "slug": "parts",
+      "label": "Parts",
+      "description": "產品本質與技術標準值。語言顯示內容不可只存在本表，應同步於 PARTS_LANGUAGE。",
+      "pk": [
+        "PartNo"
+      ],
+      "unique": [],
+      "display": [
+        "PartNo",
+        "ItemNo",
+        "Brand",
+        "Model"
+      ],
+      "columns": [
+        {
+          "name": "PartNo",
+          "sqlType": "VARCHAR(50)",
+          "kind": "text",
+          "maxLength": 50,
+          "desc": "內部料號；全系統商品主鍵",
+          "pk": true,
+          "identity": false,
+          "notNull": true,
+          "default": null
+        },
+        {
+          "name": "ItemNo",
+          "sqlType": "VARCHAR(50)",
+          "kind": "text",
+          "maxLength": 50,
+          "desc": "外部表單或清單使用的 Item No.",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "ManufacturerPartNo",
+          "sqlType": "VARCHAR(100)",
+          "kind": "text",
+          "maxLength": 100,
+          "desc": "製造商料號；共通值，若依產地不同則使用 PARTS_ORIGIN.ManufacturerPartNo",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "Brand",
+          "sqlType": "NVARCHAR(100)",
+          "kind": "text",
+          "maxLength": 100,
+          "desc": "品牌標準值，例如 Panasonic",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "Manufacturer",
+          "sqlType": "NVARCHAR(200)",
+          "kind": "text",
+          "maxLength": 200,
+          "desc": "製造商標準值",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "Model",
+          "sqlType": "NVARCHAR(200)",
+          "kind": "text",
+          "maxLength": 200,
+          "desc": "型號標準值；不同語系顯示文字放 PARTS_LANGUAGE.ModelDescription",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "Material",
+          "sqlType": "NVARCHAR(500)",
+          "kind": "text",
+          "maxLength": 500,
+          "desc": "材質標準值；翻譯內容放 PARTS_LANGUAGE.MaterialDescription",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "ProductComposition",
+          "sqlType": "NVARCHAR(1000)",
+          "kind": "text",
+          "maxLength": 1000,
+          "desc": "產品組成標準值",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "RatedVoltage",
+          "sqlType": "NVARCHAR(100)",
+          "kind": "text",
+          "maxLength": 100,
+          "desc": "標準電壓原始值，例如 3-phase 200V",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "RatedCurrent",
+          "sqlType": "NVARCHAR(100)",
+          "kind": "text",
+          "maxLength": 100,
+          "desc": "標準電流原始值",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "RatedPower",
+          "sqlType": "NVARCHAR(100)",
+          "kind": "text",
+          "maxLength": 100,
+          "desc": "標準功率原始值，例如 750W",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "Capacity",
+          "sqlType": "NVARCHAR(100)",
+          "kind": "text",
+          "maxLength": 100,
+          "desc": "容量／能力標準值",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "Specification",
+          "sqlType": "NVARCHAR(1000)",
+          "kind": "text",
+          "maxLength": 1000,
+          "desc": "標準規格原始值",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "SerialNumberRequired",
+          "sqlType": "BIT",
+          "kind": "bool",
+          "maxLength": null,
+          "desc": "是否必須維護序號",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": 0
+        },
+        {
+          "name": "IsConsumable",
+          "sqlType": "BIT",
+          "kind": "bool",
+          "maxLength": null,
+          "desc": "是否為耗材",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": 0
+        },
+        {
+          "name": "IsEquipment",
+          "sqlType": "BIT",
+          "kind": "bool",
+          "maxLength": null,
+          "desc": "是否為設備",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": 0
+        },
+        {
+          "name": "NewOldStatus",
+          "sqlType": "VARCHAR(10)",
+          "kind": "text",
+          "maxLength": 10,
+          "desc": "新品／中古狀態；建議 NEW、USED、REFURBISHED",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "GrossWeight",
+          "sqlType": "DECIMAL(18,6)",
+          "kind": "decimal",
+          "maxLength": null,
+          "desc": "產品預設毛重",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "NetWeight",
+          "sqlType": "DECIMAL(18,6)",
+          "kind": "decimal",
+          "maxLength": null,
+          "desc": "產品預設淨重",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "WeightUnit",
+          "sqlType": "VARCHAR(10)",
+          "kind": "text",
+          "maxLength": 10,
+          "desc": "重量單位，例如 KG、G",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "Length",
+          "sqlType": "DECIMAL(18,6)",
+          "kind": "decimal",
+          "maxLength": null,
+          "desc": "產品本體長度",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "Width",
+          "sqlType": "DECIMAL(18,6)",
+          "kind": "decimal",
+          "maxLength": null,
+          "desc": "產品本體寬度",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "Height",
+          "sqlType": "DECIMAL(18,6)",
+          "kind": "decimal",
+          "maxLength": null,
+          "desc": "產品本體高度",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "Diameter",
+          "sqlType": "DECIMAL(18,6)",
+          "kind": "decimal",
+          "maxLength": null,
+          "desc": "產品本體直徑",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "DimensionUnit",
+          "sqlType": "VARCHAR(10)",
+          "kind": "text",
+          "maxLength": 10,
+          "desc": "尺寸單位，例如 MM、CM",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "DefaultUOM",
+          "sqlType": "VARCHAR(20)",
+          "kind": "text",
+          "maxLength": 20,
+          "desc": "預設數量單位，例如 PCS、SET",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "Picture1",
+          "sqlType": "VARBINARY(MAX)",
+          "kind": "image",
+          "maxLength": null,
+          "desc": "共通圖片 1；與原產國無關（PNG／JPG／GIF，上限 5 MB）",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "Picture2",
+          "sqlType": "VARBINARY(MAX)",
+          "kind": "image",
+          "maxLength": null,
+          "desc": "共通圖片 2；與原產國無關（PNG／JPG／GIF，上限 5 MB）",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "Picture3",
+          "sqlType": "VARBINARY(MAX)",
+          "kind": "image",
+          "maxLength": null,
+          "desc": "共通圖片 3；與原產國無關（PNG／JPG／GIF，上限 5 MB）",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "Picture4",
+          "sqlType": "VARBINARY(MAX)",
+          "kind": "image",
+          "maxLength": null,
+          "desc": "共通圖片 4；與原產國無關（PNG／JPG／GIF，上限 5 MB）",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "Picture5",
+          "sqlType": "VARBINARY(MAX)",
+          "kind": "image",
+          "maxLength": null,
+          "desc": "共通圖片 5；與原產國無關（PNG／JPG／GIF，上限 5 MB）",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "Picture6",
+          "sqlType": "VARBINARY(MAX)",
+          "kind": "image",
+          "maxLength": null,
+          "desc": "共通圖片 6；與原產國無關（PNG／JPG／GIF，上限 5 MB）",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "Picture7",
+          "sqlType": "VARBINARY(MAX)",
+          "kind": "image",
+          "maxLength": null,
+          "desc": "共通圖片 7；與原產國無關（PNG／JPG／GIF，上限 5 MB）",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "Picture8",
+          "sqlType": "VARBINARY(MAX)",
+          "kind": "image",
+          "maxLength": null,
+          "desc": "共通圖片 8；與原產國無關（PNG／JPG／GIF，上限 5 MB）",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "Picture9",
+          "sqlType": "VARBINARY(MAX)",
+          "kind": "image",
+          "maxLength": null,
+          "desc": "共通圖片 9；與原產國無關（PNG／JPG／GIF，上限 5 MB）",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "ActiveFlag",
+          "sqlType": "BIT",
+          "kind": "bool",
+          "maxLength": null,
+          "desc": "是否有效",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": 1
+        },
+        {
+          "name": "CreatedAt",
+          "sqlType": "DATETIME2(0)",
+          "kind": "datetime",
+          "maxLength": null,
+          "desc": "建立時間",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": "now"
+        },
+        {
+          "name": "CreatedBy",
+          "sqlType": "NVARCHAR(100)",
+          "kind": "text",
+          "maxLength": 100,
+          "desc": "建立者帳號或名稱",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "UpdatedAt",
+          "sqlType": "DATETIME2(0)",
+          "kind": "datetime",
+          "maxLength": null,
+          "desc": "最後更新時間",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "UpdatedBy",
+          "sqlType": "NVARCHAR(100)",
+          "kind": "text",
+          "maxLength": 100,
+          "desc": "最後更新者帳號或名稱",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        }
+      ]
+    },
+    {
+      "table": "LANGUAGE_MASTER",
+      "slug": "languages",
+      "label": "Languages",
+      "description": "所有語系代碼的唯一來源。",
+      "pk": [
+        "LanguageCode"
+      ],
+      "unique": [],
+      "display": [
+        "LanguageCode",
+        "LanguageName"
+      ],
+      "columns": [
+        {
+          "name": "LanguageCode",
+          "sqlType": "VARCHAR(10)",
+          "kind": "text",
+          "maxLength": 10,
+          "desc": "語系代碼，例如 zh-TW、en-US、th-TH、vi-VN",
+          "pk": true,
+          "identity": false,
+          "notNull": true,
+          "default": null
+        },
+        {
+          "name": "LanguageName",
+          "sqlType": "NVARCHAR(100)",
+          "kind": "text",
+          "maxLength": 100,
+          "desc": "語系英文名稱",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": null
+        },
+        {
+          "name": "LocalName",
+          "sqlType": "NVARCHAR(100)",
+          "kind": "text",
+          "maxLength": 100,
+          "desc": "語系當地顯示名稱",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "SortOrder",
+          "sqlType": "INT",
+          "kind": "int",
+          "maxLength": null,
+          "desc": "畫面顯示順序",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": 0
+        },
+        {
+          "name": "ActiveFlag",
+          "sqlType": "BIT",
+          "kind": "bool",
+          "maxLength": null,
+          "desc": "是否啟用",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": 1
+        },
+        {
+          "name": "CreatedAt",
+          "sqlType": "DATETIME2(0)",
+          "kind": "datetime",
+          "maxLength": null,
+          "desc": "建立時間",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": "now"
+        },
+        {
+          "name": "UpdatedAt",
+          "sqlType": "DATETIME2(0)",
+          "kind": "datetime",
+          "maxLength": null,
+          "desc": "最後更新時間",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        }
+      ]
+    },
+    {
+      "table": "PARTS_CUSTOMER",
+      "slug": "parts-customer",
+      "label": "PartsCustomer",
+      "description": "料號與客戶的多對多關聯。複合主鍵：PartNo + CustomerNo。",
+      "pk": [
+        "PartNo",
+        "CustomerNo"
+      ],
+      "unique": [],
+      "display": null,
+      "columns": [
+        {
+          "name": "PartNo",
+          "sqlType": "VARCHAR(50)",
+          "kind": "text",
+          "maxLength": 50,
+          "desc": "對應 PARTS_MASTER.PartNo",
+          "pk": true,
+          "identity": false,
+          "notNull": true,
+          "default": null,
+          "fk": {
+            "table": "PARTS_MASTER",
+            "column": "PartNo"
+          }
+        },
+        {
+          "name": "CustomerNo",
+          "sqlType": "VARCHAR(30)",
+          "kind": "text",
+          "maxLength": 30,
+          "desc": "對應 CUSTOMER_MASTER.CustomerNo",
+          "pk": true,
+          "identity": false,
+          "notNull": true,
+          "default": null,
+          "fk": {
+            "table": "CUSTOMER_MASTER",
+            "column": "CustomerNo"
+          }
+        },
+        {
+          "name": "CustomerPartNo",
+          "sqlType": "VARCHAR(100)",
+          "kind": "text",
+          "maxLength": 100,
+          "desc": "客戶料號",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "CustomerModel",
+          "sqlType": "NVARCHAR(200)",
+          "kind": "text",
+          "maxLength": 200,
+          "desc": "客戶使用的 Model 名稱",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "CustomerDescription",
+          "sqlType": "NVARCHAR(500)",
+          "kind": "text",
+          "maxLength": 500,
+          "desc": "客戶指定的商品說明",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "ReceiverName",
+          "sqlType": "NVARCHAR(200)",
+          "kind": "text",
+          "maxLength": 200,
+          "desc": "預設收件人／收貨單位",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "ReceiverAddress",
+          "sqlType": "NVARCHAR(1000)",
+          "kind": "text",
+          "maxLength": 1000,
+          "desc": "預設收貨地址",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "ShippingDestination",
+          "sqlType": "NVARCHAR(500)",
+          "kind": "text",
+          "maxLength": 500,
+          "desc": "預設出貨目的地",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "ActiveFlag",
+          "sqlType": "BIT",
+          "kind": "bool",
+          "maxLength": null,
+          "desc": "此料號與客戶關聯是否有效",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": 1
+        },
+        {
+          "name": "CreatedAt",
+          "sqlType": "DATETIME2(0)",
+          "kind": "datetime",
+          "maxLength": null,
+          "desc": "建立時間",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": "now"
+        },
+        {
+          "name": "UpdatedAt",
+          "sqlType": "DATETIME2(0)",
+          "kind": "datetime",
+          "maxLength": null,
+          "desc": "最後更新時間",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        }
+      ]
+    },
+    {
+      "table": "PARTS_ORIGIN",
+      "slug": "parts-origin",
+      "label": "PartsOrigin",
+      "description": "產地、海關、包裝及產地製造資訊整併表。唯一條件：PartNo + CountryCode。若同一原產國需維護多個目的國，本表會不足，後續需拆海關表。",
+      "pk": [
+        "PartOriginID"
+      ],
+      "unique": [
+        [
+          "PartNo",
+          "CountryCode"
+        ]
+      ],
+      "display": [
+        "PartOriginID",
+        "PartNo",
+        "CountryCode"
+      ],
+      "columns": [
+        {
+          "name": "PartOriginID",
+          "sqlType": "BIGINT IDENTITY(1,1)",
+          "kind": "int",
+          "maxLength": null,
+          "desc": "一組 PartNo＋CountryCode 的代理鍵",
+          "pk": true,
+          "identity": true,
+          "notNull": true,
+          "default": null
+        },
+        {
+          "name": "PartNo",
+          "sqlType": "VARCHAR(50)",
+          "kind": "text",
+          "maxLength": 50,
+          "desc": "對應 PARTS_MASTER.PartNo",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": null,
+          "fk": {
+            "table": "PARTS_MASTER",
+            "column": "PartNo"
+          }
+        },
+        {
+          "name": "CountryCode",
+          "sqlType": "CHAR(2)",
+          "kind": "text",
+          "maxLength": 2,
+          "desc": "原產國 ISO Alpha-2 代碼",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": null
+        },
+        {
+          "name": "ManufacturerName",
+          "sqlType": "NVARCHAR(300)",
+          "kind": "text",
+          "maxLength": 300,
+          "desc": "此產地的製造商名稱",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "ManufacturerPartNo",
+          "sqlType": "VARCHAR(100)",
+          "kind": "text",
+          "maxLength": 100,
+          "desc": "此產地的製造商料號",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "ManufactureYear",
+          "sqlType": "SMALLINT",
+          "kind": "int",
+          "maxLength": null,
+          "desc": "製造年份；適用設備資料",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "ManufactureDate",
+          "sqlType": "DATE",
+          "kind": "date",
+          "maxLength": null,
+          "desc": "製造日期；適用設備資料",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "HSCode",
+          "sqlType": "VARCHAR(20)",
+          "kind": "text",
+          "maxLength": 20,
+          "desc": "此料號產地的主要／目前 HS Code",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "HSDescription",
+          "sqlType": "NVARCHAR(1000)",
+          "kind": "text",
+          "maxLength": 1000,
+          "desc": "HS Code 說明；因本 8 表版不另建 HS_CODE_MASTER，故保留於此",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "PreviousHSCode",
+          "sqlType": "VARCHAR(20)",
+          "kind": "text",
+          "maxLength": 20,
+          "desc": "前版或原始 HS Code",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "DestinationCountryCode",
+          "sqlType": "CHAR(2)",
+          "kind": "text",
+          "maxLength": 2,
+          "desc": "適用的進口／申報目的國；單一主要目的國設計",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "DutyRate",
+          "sqlType": "DECIMAL(9,6)",
+          "kind": "decimal",
+          "maxLength": null,
+          "desc": "基本關稅率；以小數保存，例如 0.05 代表 5%",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "AdditionalDutyRate",
+          "sqlType": "DECIMAL(9,6)",
+          "kind": "decimal",
+          "maxLength": null,
+          "desc": "額外關稅率",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "VATRate",
+          "sqlType": "DECIMAL(9,6)",
+          "kind": "decimal",
+          "maxLength": null,
+          "desc": "VAT／營業稅率",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "ImportRestrictionFlag",
+          "sqlType": "BIT",
+          "kind": "bool",
+          "maxLength": null,
+          "desc": "是否有進口限制",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": 0
+        },
+        {
+          "name": "ImportRestrictionText",
+          "sqlType": "NVARCHAR(MAX)",
+          "kind": "text",
+          "maxLength": null,
+          "desc": "進口限制內容",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "CertificateRequiredFlag",
+          "sqlType": "BIT",
+          "kind": "bool",
+          "maxLength": null,
+          "desc": "是否要求證明文件",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": 0
+        },
+        {
+          "name": "TechnicalDocRequiredFlag",
+          "sqlType": "BIT",
+          "kind": "bool",
+          "maxLength": null,
+          "desc": "是否要求技術文件",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": 0
+        },
+        {
+          "name": "GrossWeight",
+          "sqlType": "DECIMAL(18,6)",
+          "kind": "decimal",
+          "maxLength": null,
+          "desc": "此產地／包裝版本毛重",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "NetWeight",
+          "sqlType": "DECIMAL(18,6)",
+          "kind": "decimal",
+          "maxLength": null,
+          "desc": "此產地／包裝版本淨重",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "WeightUnit",
+          "sqlType": "VARCHAR(10)",
+          "kind": "text",
+          "maxLength": 10,
+          "desc": "重量單位",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "PackingLength",
+          "sqlType": "DECIMAL(18,6)",
+          "kind": "decimal",
+          "maxLength": null,
+          "desc": "包裝長度",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "PackingWidth",
+          "sqlType": "DECIMAL(18,6)",
+          "kind": "decimal",
+          "maxLength": null,
+          "desc": "包裝寬度",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "PackingHeight",
+          "sqlType": "DECIMAL(18,6)",
+          "kind": "decimal",
+          "maxLength": null,
+          "desc": "包裝高度",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "DimensionUnit",
+          "sqlType": "VARCHAR(10)",
+          "kind": "text",
+          "maxLength": 10,
+          "desc": "包裝尺寸單位",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "QuantityPerPackage",
+          "sqlType": "DECIMAL(18,6)",
+          "kind": "decimal",
+          "maxLength": null,
+          "desc": "每包裝數量",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "PackageUOM",
+          "sqlType": "VARCHAR(20)",
+          "kind": "text",
+          "maxLength": 20,
+          "desc": "包裝數量單位",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "PackingMaterial",
+          "sqlType": "NVARCHAR(500)",
+          "kind": "text",
+          "maxLength": 500,
+          "desc": "包裝材質",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "PackingDescription",
+          "sqlType": "NVARCHAR(1000)",
+          "kind": "text",
+          "maxLength": 1000,
+          "desc": "包裝說明；若需多語系，以 PARTS_LANGUAGE.PackingDescription 優先",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "FOCAllowedFlag",
+          "sqlType": "BIT",
+          "kind": "bool",
+          "maxLength": null,
+          "desc": "是否允許 FOC／免費品方式",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": 0
+        },
+        {
+          "name": "IsDefault",
+          "sqlType": "BIT",
+          "kind": "bool",
+          "maxLength": null,
+          "desc": "是否為該料號預設原產國",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": 0
+        },
+        {
+          "name": "ActiveFlag",
+          "sqlType": "BIT",
+          "kind": "bool",
+          "maxLength": null,
+          "desc": "是否有效",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": 1
+        },
+        {
+          "name": "CreatedAt",
+          "sqlType": "DATETIME2(0)",
+          "kind": "datetime",
+          "maxLength": null,
+          "desc": "建立時間",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": "now"
+        },
+        {
+          "name": "UpdatedAt",
+          "sqlType": "DATETIME2(0)",
+          "kind": "datetime",
+          "maxLength": null,
+          "desc": "最後更新時間",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        }
+      ]
+    },
+    {
+      "table": "PARTS_LANGUAGE",
+      "slug": "parts-language",
+      "label": "PartsLanguage",
+      "description": "凡切換語系會改變的文字集中於此。複合主鍵：PartNo + LanguageCode。",
+      "pk": [
+        "PartNo",
+        "LanguageCode"
+      ],
+      "unique": [],
+      "display": null,
+      "columns": [
+        {
+          "name": "PartNo",
+          "sqlType": "VARCHAR(50)",
+          "kind": "text",
+          "maxLength": 50,
+          "desc": "對應 PARTS_MASTER.PartNo",
+          "pk": true,
+          "identity": false,
+          "notNull": true,
+          "default": null,
+          "fk": {
+            "table": "PARTS_MASTER",
+            "column": "PartNo"
+          }
+        },
+        {
+          "name": "LanguageCode",
+          "sqlType": "VARCHAR(10)",
+          "kind": "text",
+          "maxLength": 10,
+          "desc": "對應 LANGUAGE_MASTER.LanguageCode",
+          "pk": true,
+          "identity": false,
+          "notNull": true,
+          "default": null,
+          "fk": {
+            "table": "LANGUAGE_MASTER",
+            "column": "LanguageCode"
+          }
+        },
+        {
+          "name": "PartName",
+          "sqlType": "NVARCHAR(300)",
+          "kind": "text",
+          "maxLength": 300,
+          "desc": "該語系的料號／商品名稱",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": null
+        },
+        {
+          "name": "Description",
+          "sqlType": "NVARCHAR(MAX)",
+          "kind": "text",
+          "maxLength": null,
+          "desc": "該語系的完整商品說明",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "MaterialDescription",
+          "sqlType": "NVARCHAR(1000)",
+          "kind": "text",
+          "maxLength": 1000,
+          "desc": "該語系的材質描述",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "ProductComposition",
+          "sqlType": "NVARCHAR(1000)",
+          "kind": "text",
+          "maxLength": 1000,
+          "desc": "該語系的產品組成描述",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "FunctionDescription",
+          "sqlType": "NVARCHAR(MAX)",
+          "kind": "text",
+          "maxLength": null,
+          "desc": "該語系的功能說明",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "ApplicationDescription",
+          "sqlType": "NVARCHAR(MAX)",
+          "kind": "text",
+          "maxLength": null,
+          "desc": "該語系的用途／應用說明",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "WorkingPrinciple",
+          "sqlType": "NVARCHAR(MAX)",
+          "kind": "text",
+          "maxLength": null,
+          "desc": "該語系的工作原理",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "Specification",
+          "sqlType": "NVARCHAR(MAX)",
+          "kind": "text",
+          "maxLength": null,
+          "desc": "該語系的規格描述",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "ModelDescription",
+          "sqlType": "NVARCHAR(300)",
+          "kind": "text",
+          "maxLength": 300,
+          "desc": "該語系的 Model 顯示內容",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "VoltageDescription",
+          "sqlType": "NVARCHAR(300)",
+          "kind": "text",
+          "maxLength": 300,
+          "desc": "該語系的電壓描述",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "CurrentDescription",
+          "sqlType": "NVARCHAR(300)",
+          "kind": "text",
+          "maxLength": 300,
+          "desc": "該語系的電流描述",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "PowerDescription",
+          "sqlType": "NVARCHAR(300)",
+          "kind": "text",
+          "maxLength": 300,
+          "desc": "該語系的功率描述",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "CapacityDescription",
+          "sqlType": "NVARCHAR(300)",
+          "kind": "text",
+          "maxLength": 300,
+          "desc": "該語系的容量描述",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "DimensionDescription",
+          "sqlType": "NVARCHAR(500)",
+          "kind": "text",
+          "maxLength": 500,
+          "desc": "該語系的尺寸描述",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "PackingDescription",
+          "sqlType": "NVARCHAR(1000)",
+          "kind": "text",
+          "maxLength": 1000,
+          "desc": "該語系的包裝描述",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "Remark",
+          "sqlType": "NVARCHAR(MAX)",
+          "kind": "text",
+          "maxLength": null,
+          "desc": "該語系備註",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "CreatedAt",
+          "sqlType": "DATETIME2(0)",
+          "kind": "datetime",
+          "maxLength": null,
+          "desc": "建立時間",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": "now"
+        },
+        {
+          "name": "UpdatedAt",
+          "sqlType": "DATETIME2(0)",
+          "kind": "datetime",
+          "maxLength": null,
+          "desc": "最後更新時間",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        }
+      ]
+    },
+    {
+      "table": "PARTS_ATTACHMENT",
+      "slug": "parts-attachment",
+      "label": "PartsAttachment",
+      "description": "圖片、技術文件與證書統一管理，以 Category + Type 區分。",
+      "pk": [
+        "AttachmentID"
+      ],
+      "unique": [],
+      "display": null,
+      "dropped": [
+        "FileURL",
+        "FileName",
+        "FileExtension"
+      ],
+      "columns": [
+        {
+          "name": "AttachmentID",
+          "sqlType": "BIGINT IDENTITY(1,1)",
+          "kind": "int",
+          "maxLength": null,
+          "desc": "附件 ID",
+          "pk": true,
+          "identity": true,
+          "notNull": true,
+          "default": null
+        },
+        {
+          "name": "PartOriginID",
+          "sqlType": "BIGINT",
+          "kind": "int",
+          "maxLength": null,
+          "desc": "對應 PARTS_ORIGIN.PartOriginID",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": null,
+          "fk": {
+            "table": "PARTS_ORIGIN",
+            "column": "PartOriginID"
+          }
+        },
+        {
+          "name": "AttachmentSeq",
+          "sqlType": "INT",
+          "kind": "int",
+          "maxLength": null,
+          "desc": "同一料號產地下的附件順序",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": null
+        },
+        {
+          "name": "AttachmentCategory",
+          "sqlType": "VARCHAR(30)",
+          "kind": "text",
+          "maxLength": 30,
+          "desc": "大類：IMAGE、DOCUMENT、CERTIFICATE",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": null
+        },
+        {
+          "name": "AttachmentType",
+          "sqlType": "VARCHAR(50)",
+          "kind": "text",
+          "maxLength": 50,
+          "desc": "細類，例如 PRODUCT_IMAGE、NAMEPLATE_IMAGE、TECHNICAL_SPEC、CERTIFICATE_OF_ORIGIN",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": null
+        },
+        {
+          "name": "LanguageCode",
+          "sqlType": "VARCHAR(10)",
+          "kind": "text",
+          "maxLength": 10,
+          "desc": "附件含語言內容時，對應 LANGUAGE_MASTER.LanguageCode",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null,
+          "fk": {
+            "table": "LANGUAGE_MASTER",
+            "column": "LanguageCode"
+          }
+        },
+        {
+          "name": "DocumentNo",
+          "sqlType": "VARCHAR(100)",
+          "kind": "text",
+          "maxLength": 100,
+          "desc": "文件／證書編號",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "DocumentName",
+          "sqlType": "NVARCHAR(500)",
+          "kind": "text",
+          "maxLength": 500,
+          "desc": "文件／證書名稱",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "IssuingAuthority",
+          "sqlType": "NVARCHAR(300)",
+          "kind": "text",
+          "maxLength": 300,
+          "desc": "發證或出具單位",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "IssueDate",
+          "sqlType": "DATE",
+          "kind": "date",
+          "maxLength": null,
+          "desc": "發證／出具日期",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "ExpiryDate",
+          "sqlType": "DATE",
+          "kind": "date",
+          "maxLength": null,
+          "desc": "到期日",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "Picture1",
+          "sqlType": "VARBINARY(MAX)",
+          "kind": "image",
+          "maxLength": null,
+          "desc": "圖片 1（PNG／JPG／GIF，上限 5 MB）",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "Picture2",
+          "sqlType": "VARBINARY(MAX)",
+          "kind": "image",
+          "maxLength": null,
+          "desc": "圖片 2（PNG／JPG／GIF，上限 5 MB）",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "Picture3",
+          "sqlType": "VARBINARY(MAX)",
+          "kind": "image",
+          "maxLength": null,
+          "desc": "圖片 3（PNG／JPG／GIF，上限 5 MB）",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "Picture4",
+          "sqlType": "VARBINARY(MAX)",
+          "kind": "image",
+          "maxLength": null,
+          "desc": "圖片 4（PNG／JPG／GIF，上限 5 MB）",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "Picture5",
+          "sqlType": "VARBINARY(MAX)",
+          "kind": "image",
+          "maxLength": null,
+          "desc": "圖片 5（PNG／JPG／GIF，上限 5 MB）",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "Picture6",
+          "sqlType": "VARBINARY(MAX)",
+          "kind": "image",
+          "maxLength": null,
+          "desc": "圖片 6（PNG／JPG／GIF，上限 5 MB）",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "Picture7",
+          "sqlType": "VARBINARY(MAX)",
+          "kind": "image",
+          "maxLength": null,
+          "desc": "圖片 7（PNG／JPG／GIF，上限 5 MB）",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "Picture8",
+          "sqlType": "VARBINARY(MAX)",
+          "kind": "image",
+          "maxLength": null,
+          "desc": "圖片 8（PNG／JPG／GIF，上限 5 MB）",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "Picture9",
+          "sqlType": "VARBINARY(MAX)",
+          "kind": "image",
+          "maxLength": null,
+          "desc": "圖片 9（PNG／JPG／GIF，上限 5 MB）",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "Caption",
+          "sqlType": "NVARCHAR(500)",
+          "kind": "text",
+          "maxLength": 500,
+          "desc": "圖片或文件說明",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "IsPrimary",
+          "sqlType": "BIT",
+          "kind": "bool",
+          "maxLength": null,
+          "desc": "是否為主要圖片／主要文件",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": 0
+        },
+        {
+          "name": "RequiredFlag",
+          "sqlType": "BIT",
+          "kind": "bool",
+          "maxLength": null,
+          "desc": "此附件是否必要",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": 0
+        },
+        {
+          "name": "VerifiedFlag",
+          "sqlType": "BIT",
+          "kind": "bool",
+          "maxLength": null,
+          "desc": "是否已確認",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": 0
+        },
+        {
+          "name": "Remark",
+          "sqlType": "NVARCHAR(MAX)",
+          "kind": "text",
+          "maxLength": null,
+          "desc": "備註",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "ActiveFlag",
+          "sqlType": "BIT",
+          "kind": "bool",
+          "maxLength": null,
+          "desc": "是否有效",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": 1
+        },
+        {
+          "name": "CreatedAt",
+          "sqlType": "DATETIME2(0)",
+          "kind": "datetime",
+          "maxLength": null,
+          "desc": "建立時間",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": "now"
+        },
+        {
+          "name": "UpdatedAt",
+          "sqlType": "DATETIME2(0)",
+          "kind": "datetime",
+          "maxLength": null,
+          "desc": "最後更新時間",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        }
+      ]
+    },
+    {
+      "table": "HS_DECLARATION",
+      "slug": "hs-declaration",
+      "label": "HS_declaration",
+      "description": "為減少 Table，將申報要素定義與實際值整併。缺點是同一 HS Code 的要素名稱可能重複存放。",
+      "pk": [
+        "PartDeclarationID"
+      ],
+      "unique": [],
+      "display": null,
+      "columns": [
+        {
+          "name": "PartDeclarationID",
+          "sqlType": "BIGINT IDENTITY(1,1)",
+          "kind": "int",
+          "maxLength": null,
+          "desc": "料號產地申報資料 ID",
+          "pk": true,
+          "identity": true,
+          "notNull": true,
+          "default": null
+        },
+        {
+          "name": "PartOriginID",
+          "sqlType": "BIGINT",
+          "kind": "int",
+          "maxLength": null,
+          "desc": "對應 PARTS_ORIGIN.PartOriginID",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": null,
+          "fk": {
+            "table": "PARTS_ORIGIN",
+            "column": "PartOriginID"
+          }
+        },
+        {
+          "name": "HSCode",
+          "sqlType": "VARCHAR(20)",
+          "kind": "text",
+          "maxLength": 20,
+          "desc": "此申報要素所屬 HS Code；應與 PARTS_ORIGIN.HSCode 一致",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": null
+        },
+        {
+          "name": "HSDescription",
+          "sqlType": "NVARCHAR(1000)",
+          "kind": "text",
+          "maxLength": 1000,
+          "desc": "HS Code 說明快照",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "ElementSeq",
+          "sqlType": "INT",
+          "kind": "int",
+          "maxLength": null,
+          "desc": "申報要素顯示順序",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": null
+        },
+        {
+          "name": "ElementCode",
+          "sqlType": "VARCHAR(50)",
+          "kind": "text",
+          "maxLength": 50,
+          "desc": "要素代碼，例如 BRAND、MODEL、POWER、USAGE",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": null
+        },
+        {
+          "name": "ElementName",
+          "sqlType": "NVARCHAR(300)",
+          "kind": "text",
+          "maxLength": 300,
+          "desc": "要素名稱，例如 品牌、型號、功率、用途",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": null
+        },
+        {
+          "name": "ElementDescription",
+          "sqlType": "NVARCHAR(1000)",
+          "kind": "text",
+          "maxLength": 1000,
+          "desc": "填寫規則或說明",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "DeclarationValue",
+          "sqlType": "NVARCHAR(2000)",
+          "kind": "text",
+          "maxLength": 2000,
+          "desc": "該料號＋產地的實際申報內容",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "RequiredFlag",
+          "sqlType": "BIT",
+          "kind": "bool",
+          "maxLength": null,
+          "desc": "是否必填",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": 0
+        },
+        {
+          "name": "VerifiedFlag",
+          "sqlType": "BIT",
+          "kind": "bool",
+          "maxLength": null,
+          "desc": "內容是否已確認",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": 0
+        },
+        {
+          "name": "VerifiedBy",
+          "sqlType": "NVARCHAR(100)",
+          "kind": "text",
+          "maxLength": 100,
+          "desc": "確認者",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "VerifiedAt",
+          "sqlType": "DATETIME2(0)",
+          "kind": "datetime",
+          "maxLength": null,
+          "desc": "確認時間",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "Remark",
+          "sqlType": "NVARCHAR(1000)",
+          "kind": "text",
+          "maxLength": 1000,
+          "desc": "申報備註",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        },
+        {
+          "name": "ActiveFlag",
+          "sqlType": "BIT",
+          "kind": "bool",
+          "maxLength": null,
+          "desc": "是否有效",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": 1
+        },
+        {
+          "name": "CreatedAt",
+          "sqlType": "DATETIME2(0)",
+          "kind": "datetime",
+          "maxLength": null,
+          "desc": "建立時間",
+          "pk": false,
+          "identity": false,
+          "notNull": true,
+          "default": "now"
+        },
+        {
+          "name": "UpdatedAt",
+          "sqlType": "DATETIME2(0)",
+          "kind": "datetime",
+          "maxLength": null,
+          "desc": "最後更新時間",
+          "pk": false,
+          "identity": false,
+          "notNull": false,
+          "default": null
+        }
+      ]
+    }
+  ]
+}

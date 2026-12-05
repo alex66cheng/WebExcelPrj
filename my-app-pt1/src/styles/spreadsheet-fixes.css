@@ -1,0 +1,28 @@
+/*
+ * Syncfusion spreadsheet: horizontal scroll strip.
+ *
+ * The strip under the grid (.e-scrollbar) has no height of its own — it is
+ * as tall as the browser's native scrollbar. Chrome on Windows uses classic
+ * 17px scrollbars, but Firefox (Windows 11 / macOS / Linux defaults) uses
+ * overlay scrollbars that take 0px, so the strip collapses to a 1px line that
+ * is nearly impossible to grab. Give it a fixed, grabbable height and ask for a
+ * full-size, always-coloured scrollbar where the browser honours it.
+ */
+.e-spreadsheet .e-sheet .e-scrollbar {
+  height: 17px;
+  min-height: 17px;
+  flex-shrink: 0;
+  box-sizing: content-box;
+}
+
+.e-spreadsheet .e-sheet .e-scrollbar .e-scroller {
+  height: 100%;
+}
+
+/* Firefox only, so Chrome keeps its native look. */
+@supports (-moz-appearance: none) {
+  .e-spreadsheet .e-sheet .e-scrollbar .e-scroller {
+    scrollbar-width: auto;
+    scrollbar-color: #9aa8a5 #eef1f0;
+  }
+}

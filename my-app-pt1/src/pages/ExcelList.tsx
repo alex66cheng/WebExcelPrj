@@ -15,7 +15,21 @@ interface ExcelPoolFile {
   size: number;        // 檔案大小 (bytes)
   uploadedAt: string;  // 上傳（最後異動）時間 ISO 字串
   editDeadline: string | null; // ⏰ 編輯期限，超過後共同編輯者唯讀
+  groupId?: string | null;     // 🗂️ 所屬群組（null = 未分組；只有「我的檔案」才有）
 }
+
+// 🗂️ 檔案群組：邏輯資料夾，只存在中繼資料裡，不搬動實體檔案
+interface PoolGroup {
+  id: string;
+  name: string;
+  createdAt: string;
+}
+
+// 左側群組清單的選取狀態：全部 / 未分組 / 某個群組 id
+type GroupSelection = 'all' | 'ungrouped' | string;
+
+// 拖曳檔案列到群組時使用的自訂 dataTransfer 類型（與上傳區的 OS 檔案拖曳區分）
+const DRAG_TYPE = 'application/x-excel-pool-files';
 
 // 別人邀請「我」共同編輯的檔案：多帶一個擁有者 email
 interface SharedPoolFile extends ExcelPoolFile {
@@ -85,6 +99,25 @@ export default function LikeExcelList() {
   const [inviteList, setInviteList] = useState<string[]>([]);
   const [inviteLoading, setInviteLoading] = useState(false);
 
+  // 🗂️ 群組
+  const [groups, setGroups] = useState<PoolGroup[]>([]);
+  const [selectedGroup, setSelectedGroup] = useState<GroupSelection>('all');
+  const [creatingGroup, setCreatingGroup] = useState(false);
+  const [newGroupName, setNewGroupName] = useState('');
+  const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
+  const [editingGroupName, setEditingGroupName] = useState('');
+  const [dropTargetGroup, setDropTargetGroup] = useState<GroupSelection | null>(null);
+  // 🗂️ 群組面板顯示/隱藏（記在瀏覽器，下次開啟沿用）
+  const [groupPanelOpen, setGroupPanelOpen] = useState<boolean>(() => {
+    try { return localStorage.getItem('excelList.groupPanelOpen') !== '0'; } catch { return true; }
+  });
+  const toggleGroupPanel = () => setGroupPanelOpen(prev => {
+    const next = !prev;
+    try { localStorage.setItem('excelList.groupPanelOpen', next ? '1' : '0'); } catch { /* ignore */ }
+    return next;
+  });
+  const [selectedFiles, setSelectedFiles] = useState<Set<string>>(new Set());
+
   // 讀取伺服器端 Excel 檔案池清單
   const loadFiles = useCallback(async () => {
     setLoading(true);
@@ -103,6 +136,133 @@ export default function LikeExcelList() {
   useEffect(() => {
     loadFiles();
   }, [loadFiles]);
+
+  const loadGroups = useCallback(async () => {
+    try {
+      const res = await apiFetch('/api/excel-pool/groups');
+      const data = await res.json();
+      if (!data.success) throw new Error(data.message);
+      setGroups(data.groups as PoolGroup[]);
+    } catch (err) {
+      setMessage({ type: 'error', text: t('errGroupWith', { error: (err as Error).message }) });
+    }
+  }, [t]);
+
+  useEffect(() => {
+    loadGroups();
+  }, [loadGroups]);
+
+  // 被選取的群組若已被刪除，退回「全部檔案」
+  useEffect(() => {
+    if (selectedGroup !== 'all' && selectedGroup !== 'ungrouped' && !groups.some(g => g.id === selectedGroup)) {
+      setSelectedGroup('all');
+    }
+  }, [groups, selectedGroup]);
+
+  // 切換群組時清掉勾選，避免對看不到的檔案做批次動作
+  useEffect(() => {
+    setSelectedFiles(new Set());
+  }, [selectedGroup]);
+
+  // --- 群組操作 ---
+  const groupRequest = async (path: string, init: RequestInit) => {
+    const res = await apiFetch(path, {
+      ...init,
+      headers: { 'Content-Type': 'application/json' }
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) throw new Error(data.message || res.statusText);
+    return data;
+  };
+
+  const submitNewGroup = async () => {
+    const name = newGroupName.trim();
+    if (!name) return;
+    try {
+      const data = await groupRequest('/api/excel-pool/groups', { method: 'POST', body: JSON.stringify({ name }) });
+      setGroups(prev => [...prev, data.group as PoolGroup]);
+      setSelectedGroup(data.group.id);
+      setCreatingGroup(false);
+      setNewGroupName('');
+    } catch (err) {
+      setMessage({ type: 'error', text: t('errGroupWith', { error: (err as Error).message }) });
+    }
+  };
+
+  const submitRenameGroup = async (groupId: string) => {
+    const name = editingGroupName.trim();
+    if (!name) return;
+    try {
+      const data = await groupRequest(`/api/excel-pool/groups/${encodeURIComponent(groupId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ name })
+      });
+      setGroups(prev => prev.map(g => (g.id === groupId ? { ...g, name: data.group.name } : g)));
+      setEditingGroupId(null);
+    } catch (err) {
+      setMessage({ type: 'error', text: t('errGroupWith', { error: (err as Error).message }) });
+    }
+  };
+
+  const handleDeleteGroup = async (group: PoolGroup) => {
+    if (!window.confirm(t('confirmDeleteGroup', { name: group.name }))) return;
+    try {
+      const data = await groupRequest(`/api/excel-pool/groups/${encodeURIComponent(group.id)}`, { method: 'DELETE' });
+      setGroups(prev => prev.filter(g => g.id !== group.id));
+      setFiles(prev => prev.map(f => (f.groupId === group.id ? { ...f, groupId: null } : f)));
+      setMessage({ type: 'success', text: data.message });
+    } catch (err) {
+      setMessage({ type: 'error', text: t('errGroupWith', { error: (err as Error).message }) });
+    }
+  };
+
+  const moveFilesToGroup = async (fileNames: string[], groupId: string | null) => {
+    if (fileNames.length === 0) return;
+    try {
+      const data = await groupRequest('/api/excel-pool/move-to-group', {
+        method: 'POST',
+        body: JSON.stringify({ fileNames, groupId })
+      });
+      const moved = new Set<string>(data.fileNames);
+      setFiles(prev => prev.map(f => (moved.has(f.fileName) ? { ...f, groupId } : f)));
+      setSelectedFiles(new Set());
+    } catch (err) {
+      setMessage({ type: 'error', text: t('errGroupWith', { error: (err as Error).message }) });
+    }
+  };
+
+  const toggleFileSelected = (fileName: string) => {
+    setSelectedFiles(prev => {
+      const next = new Set(prev);
+      if (next.has(fileName)) next.delete(fileName);
+      else next.add(fileName);
+      return next;
+    });
+  };
+
+  // 拖曳檔案列：若該列已被勾選，連同其他勾選的檔案一起拖
+  const handleRowDragStart = (e: React.DragEvent<HTMLTableRowElement>, fileName: string) => {
+    const names = selectedFiles.has(fileName) ? Array.from(selectedFiles) : [fileName];
+    e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(names));
+    e.dataTransfer.effectAllowed = 'move';
+  };
+
+  const groupDropProps = (target: GroupSelection) => ({
+    onDragOver: (e: React.DragEvent<HTMLElement>) => {
+      if (target === 'all' || !e.dataTransfer.types.includes(DRAG_TYPE)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      setDropTargetGroup(target);
+    },
+    onDragLeave: () => setDropTargetGroup(prev => (prev === target ? null : prev)),
+    onDrop: (e: React.DragEvent<HTMLElement>) => {
+      setDropTargetGroup(null);
+      const raw = e.dataTransfer.getData(DRAG_TYPE);
+      if (!raw || target === 'all') return;
+      e.preventDefault();
+      moveFilesToGroup(JSON.parse(raw) as string[], target === 'ungrouped' ? null : target);
+    }
+  });
 
   // 讀取別人邀請「我」共同編輯的檔案清單
   const loadSharedFiles = useCallback(async () => {
@@ -127,6 +287,8 @@ export default function LikeExcelList() {
   const uploadFiles = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
     const formData = new FormData();
+    // groupId 放在檔案前面，multer 解析到檔案時就已經拿得到這個欄位
+    if (selectedGroup !== 'all' && selectedGroup !== 'ungrouped') formData.append('groupId', selectedGroup);
     Array.from(fileList).forEach(f => formData.append('files', f));
 
     setUploading(true);
@@ -215,6 +377,12 @@ export default function LikeExcelList() {
     navigate(`/file-revisions?poolFile=${encodeURIComponent(file.fileName)}${ownerQuery}`);
   };
 
+  // 🤖 CatBoost / XGBoost 分析頁
+  const openMl = (file: ExcelPoolFile, ownerEmail?: string) => {
+    const ownerQuery = ownerEmail ? `&owner=${encodeURIComponent(ownerEmail)}` : '';
+    navigate(`/ml-analysis?poolFile=${encodeURIComponent(file.fileName)}${ownerQuery}`);
+  };
+
   const handleDownload = async (file: ExcelPoolFile, ownerEmail?: string) => {
     try {
       const ownerQuery = ownerEmail ? `?owner=${encodeURIComponent(ownerEmail)}` : '';
@@ -290,8 +458,16 @@ export default function LikeExcelList() {
       item.fileName.toLowerCase().includes(keyword) ||
       item.displayName.toLowerCase().includes(keyword);
     const matchesExt = extFilter === 'all' || item.ext === extFilter;
-    return matchesSearch && matchesExt;
+    const matchesGroup =
+      selectedGroup === 'all' ||
+      (selectedGroup === 'ungrouped' ? !item.groupId : item.groupId === selectedGroup);
+    return matchesSearch && matchesExt && matchesGroup;
   });
+
+  const groupFileCount = (groupId: string | null) => files.filter(f => (f.groupId || null) === groupId).length;
+  const currentGroup = groups.find(g => g.id === selectedGroup) || null;
+  const visibleSelected = filteredFiles.filter(f => selectedFiles.has(f.fileName)).map(f => f.fileName);
+  const allVisibleSelected = filteredFiles.length > 0 && visibleSelected.length === filteredFiles.length;
 
   const totalSize = files.reduce((sum, f) => sum + f.size, 0);
   const latestUpload = files.length > 0 ? formatTime(files[0].uploadedAt) : '—';
@@ -314,6 +490,12 @@ export default function LikeExcelList() {
             className="bg-white hover:bg-slate-50 text-slate-600 border border-gray-300 px-3 py-2.5 rounded-xl font-semibold text-sm transition-all disabled:opacity-50"
           >
             {t('refresh')}
+          </button>
+          <button
+            onClick={() => navigate('/like-excel?new=1')}
+            className="bg-white hover:bg-slate-50 text-[#1E6F64] border border-[#6BBBAE] px-3 py-2.5 rounded-xl font-semibold text-sm transition-all"
+          >
+            {t('newSheet')}
           </button>
           <button
             onClick={() => fileInputRef.current?.click()}
@@ -382,6 +564,9 @@ export default function LikeExcelList() {
         <div className="text-3xl mb-1">📁</div>
         <div className="text-sm font-semibold text-slate-700">{t('dropTitle')}</div>
         <div className="text-xs text-gray-400 mt-1">{t('dropHint')}</div>
+        {currentGroup && (
+          <div className="text-xs font-semibold text-[#1E6F64] mt-2">🗂️ {t('uploadInto', { name: currentGroup.name })}</div>
+        )}
       </div>
 
       {/* 關鍵數據儀表板小卡 (KPI) */}
@@ -400,8 +585,149 @@ export default function LikeExcelList() {
         </div>
       </div>
 
+      {/* 🗂️ 左側群組清單 + 右側檔案清單 */}
+      <div className="flex flex-col lg:flex-row gap-4 flex-1 min-h-0">
+      {groupPanelOpen && (
+      <aside className="lg:w-60 shrink-0 bg-white border border-gray-200 rounded-xl shadow-sm p-3 self-start w-full">
+        <div className="flex items-center justify-between px-1 mb-2">
+          <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">{t('groupsTitle')}</span>
+          <button
+            type="button"
+            onClick={toggleGroupPanel}
+            title={t('hideGroups')}
+            className="text-xs text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded px-1.5 py-0.5"
+          >
+            ◀ {t('hide')}
+          </button>
+        </div>
+        <nav className="flex flex-col gap-0.5">
+          {([
+            { key: 'all', label: t('groupAll'), icon: '📚', count: files.length },
+            { key: 'ungrouped', label: t('groupUngrouped'), icon: '📂', count: groupFileCount(null) }
+          ] as const).map(item => (
+            <button
+              key={item.key}
+              onClick={() => setSelectedGroup(item.key)}
+              {...groupDropProps(item.key)}
+              className={`flex items-center gap-2 w-full text-left px-3 py-2 rounded-lg text-sm transition-colors ${
+                dropTargetGroup === item.key
+                  ? 'bg-blue-100 ring-2 ring-blue-400'
+                  : selectedGroup === item.key ? 'bg-[#E5F3F0] text-[#0E3B36] font-semibold' : 'text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              <span>{item.icon}</span>
+              <span className="flex-1 truncate">{item.label}</span>
+              <span className="text-xs text-slate-400">{item.count}</span>
+            </button>
+          ))}
+
+          {groups.length > 0 && <div className="border-t border-gray-100 my-1.5" />}
+
+          {groups.map(group => (
+            editingGroupId === group.id ? (
+              <div key={group.id} className="flex items-center gap-1 px-1 py-1">
+                <input
+                  autoFocus
+                  value={editingGroupName}
+                  maxLength={60}
+                  onChange={(e) => setEditingGroupName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') submitRenameGroup(group.id);
+                    if (e.key === 'Escape') setEditingGroupId(null);
+                  }}
+                  onBlur={() => setEditingGroupId(null)}
+                  className="flex-1 min-w-0 p-1.5 border border-blue-400 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+            ) : (
+              <div
+                key={group.id}
+                role="button"
+                tabIndex={0}
+                onClick={() => setSelectedGroup(group.id)}
+                onKeyDown={(e) => { if (e.key === 'Enter') setSelectedGroup(group.id); }}
+                {...groupDropProps(group.id)}
+                className={`group/grp cursor-pointer flex items-center gap-2 w-full text-left px-3 py-2 rounded-lg text-sm transition-colors ${
+                  dropTargetGroup === group.id
+                    ? 'bg-blue-100 ring-2 ring-blue-400'
+                    : selectedGroup === group.id ? 'bg-[#E5F3F0] text-[#0E3B36] font-semibold' : 'text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <span>🗂️</span>
+                <span className="flex-1 truncate" title={group.name}>{group.name}</span>
+                <span className="text-xs text-slate-400 group-hover/grp:hidden">{groupFileCount(group.id)}</span>
+                <span className="hidden group-hover/grp:flex items-center gap-1">
+                  <button
+                    onClick={(e) => { e.stopPropagation(); setEditingGroupId(group.id); setEditingGroupName(group.name); }}
+                    title={t('renameGroup')}
+                    className="text-xs text-slate-400 hover:text-blue-600"
+                  >
+                    ✏️
+                  </button>
+                  <button
+                    onClick={(e) => { e.stopPropagation(); handleDeleteGroup(group); }}
+                    title={t('deleteGroup')}
+                    className="text-xs text-slate-400 hover:text-red-600"
+                  >
+                    🗑️
+                  </button>
+                </span>
+              </div>
+            )
+          ))}
+        </nav>
+
+        <div className="mt-2 pt-2 border-t border-gray-100">
+          {creatingGroup ? (
+            <div className="flex items-center gap-1">
+              <input
+                autoFocus
+                value={newGroupName}
+                maxLength={60}
+                placeholder={t('newGroupPlaceholder')}
+                onChange={(e) => setNewGroupName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') submitNewGroup();
+                  if (e.key === 'Escape') { setCreatingGroup(false); setNewGroupName(''); }
+                }}
+                className="flex-1 min-w-0 p-1.5 border border-blue-400 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+              <button
+                onClick={submitNewGroup}
+                disabled={!newGroupName.trim()}
+                className="text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white px-2 py-1.5 rounded-lg disabled:opacity-50"
+              >
+                {t('create')}
+              </button>
+            </div>
+          ) : (
+            <button
+              onClick={() => setCreatingGroup(true)}
+              className="w-full text-left px-3 py-2 rounded-lg text-sm font-semibold text-[#1E6F64] hover:bg-[#F0F8F6] transition-colors"
+            >
+              {t('newGroup')}
+            </button>
+          )}
+          {groups.length > 0 && <p className="text-[11px] text-slate-400 px-1 mt-2">{t('dragHint')}</p>}
+        </div>
+      </aside>
+      )}
+
+      <div className="flex-1 min-w-0 flex flex-col">
       {/* 工具列：搜尋與條件過濾 */}
       <div className="flex flex-col sm:flex-row gap-3 mb-4 bg-gray-50 p-3 rounded-xl border border-gray-200">
+        {!groupPanelOpen && (
+          <button
+            type="button"
+            onClick={toggleGroupPanel}
+            title={t('showGroups')}
+            className="shrink-0 flex items-center gap-1.5 px-3 py-2 bg-white border border-gray-300 rounded-lg text-sm font-medium text-slate-700 hover:bg-[#E5F3F0]"
+          >
+            🗂️ <span className="max-w-[10rem] truncate">
+              {selectedGroup === 'all' ? t('groupAll') : selectedGroup === 'ungrouped' ? t('groupUngrouped') : (currentGroup?.name ?? t('groupsTitle'))}
+            </span> ▶
+          </button>
+        )}
         <div className="flex-1 relative">
           <span className="absolute inset-y-0 left-0 flex items-center pl-3 text-gray-400 text-sm">🔍</span>
           <input
@@ -425,14 +751,46 @@ export default function LikeExcelList() {
         </select>
       </div>
 
+      {/* 🗂️ 批次移動：勾選檔案後選擇目標群組 */}
+      {visibleSelected.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3 mb-4 px-3 py-2 rounded-xl border border-blue-200 bg-blue-50/60 text-sm">
+          <span className="font-semibold text-blue-800">{t('selectedCount', { n: visibleSelected.length })}</span>
+          <select
+            value=""
+            onChange={(e) => {
+              const v = e.target.value;
+              if (v) moveFilesToGroup(visibleSelected, v === '__ungrouped' ? null : v);
+            }}
+            className="p-1.5 bg-white border border-gray-300 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+          >
+            <option value="">{t('moveTo')}</option>
+            <option value="__ungrouped">📂 {t('groupUngrouped')}</option>
+            {groups.map(g => <option key={g.id} value={g.id}>🗂️ {g.name}</option>)}
+          </select>
+          <button onClick={() => setSelectedFiles(new Set())} className="text-xs font-semibold text-slate-500 hover:text-slate-700">
+            {t('clearSelection')}
+          </button>
+        </div>
+      )}
+
       {/* 檔案清單表格區 */}
       <div className="flex-1 border border-gray-200 rounded-xl overflow-hidden bg-white shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50 border-b border-gray-200 text-slate-400 text-xs font-bold uppercase tracking-wider">
+                <th className="pl-4 pr-0 py-4 w-8">
+                  <input
+                    type="checkbox"
+                    title={t('selectAll')}
+                    checked={allVisibleSelected}
+                    onChange={() => setSelectedFiles(allVisibleSelected ? new Set() : new Set(filteredFiles.map(f => f.fileName)))}
+                    className="accent-blue-600"
+                  />
+                </th>
                 <th className="p-4">{t('colNameEditable')}</th>
                 <th className="p-4">{t('colFileName')}</th>
+                <th className="p-4 w-40">{t('colGroup')}</th>
                 <th className="p-4 w-24">{t('colFormat')}</th>
                 <th className="p-4 w-28 text-right">{t('colSize')}</th>
                 <th className="p-4 w-40">{t('colUploaded')}</th>
@@ -442,13 +800,26 @@ export default function LikeExcelList() {
             <tbody className="divide-y divide-gray-100 text-sm">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="text-center p-10 text-gray-400 italic bg-gray-50/30">
+                  <td colSpan={8} className="text-center p-10 text-gray-400 italic bg-gray-50/30">
                     {t('loadingPool')}
                   </td>
                 </tr>
               ) : filteredFiles.length > 0 ? (
                 filteredFiles.map((item) => (
-                  <tr key={item.fileName} className="hover:bg-slate-50/80 transition-colors group">
+                  <tr
+                    key={item.fileName}
+                    draggable={editingFile !== item.fileName}
+                    onDragStart={(e) => handleRowDragStart(e, item.fileName)}
+                    className={`transition-colors group ${selectedFiles.has(item.fileName) ? 'bg-blue-50/60' : 'hover:bg-slate-50/80'}`}
+                  >
+                    <td className="pl-4 pr-0 py-4">
+                      <input
+                        type="checkbox"
+                        checked={selectedFiles.has(item.fileName)}
+                        onChange={() => toggleFileSelected(item.fileName)}
+                        className="accent-blue-600"
+                      />
+                    </td>
                     {/* 顯示名稱（別名）：可就地編輯 */}
                     <td className="p-4 font-medium text-slate-900">
                       {editingFile === item.fileName ? (
@@ -500,6 +871,17 @@ export default function LikeExcelList() {
                         {item.fileName}
                       </span>
                     </td>
+                    {/* 🗂️ 所屬群組：直接下拉切換 */}
+                    <td className="p-4">
+                      <select
+                        value={item.groupId || ''}
+                        onChange={(e) => moveFilesToGroup([item.fileName], e.target.value || null)}
+                        className="w-full max-w-[10rem] p-1.5 bg-white border border-gray-200 rounded-lg text-xs text-slate-600 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      >
+                        <option value="">{t('groupUngrouped')}</option>
+                        {groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+                      </select>
+                    </td>
                     {/* 副檔名標籤 */}
                     <td className="p-4">
                       <span className={`px-2 py-1 rounded text-xs font-semibold uppercase ${EXT_STYLE[item.ext] || 'bg-slate-100 text-slate-700'}`}>
@@ -538,6 +920,14 @@ export default function LikeExcelList() {
                         {t('history')}
                       </button>
                       <button
+                        onClick={() => openMl(item)}
+                        disabled={!item.editable}
+                        title={t('mlTitle')}
+                        className="ml-2 text-[#1E6F64] hover:text-[#0E3B36] font-semibold text-xs bg-[#F0F8F6] hover:bg-[#E5F3F0] px-2.5 py-1.5 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        {t('ml')}
+                      </button>
+                      <button
                         onClick={() => openInviteModal(item)}
                         className="ml-2 text-[#1E6F64] hover:text-[#0E3B36] font-semibold text-xs bg-[#F0F8F6] hover:bg-[#E5F3F0] px-2.5 py-1.5 rounded-lg transition-colors"
                       >
@@ -554,16 +944,20 @@ export default function LikeExcelList() {
                 ))
               ) : (
                 <tr>
-                  <td colSpan={6} className="text-center p-10 text-gray-400 italic bg-gray-50/30">
+                  <td colSpan={8} className="text-center p-10 text-gray-400 italic bg-gray-50/30">
                     {files.length === 0
                       ? t('emptyPool')
-                      : t('emptyFiltered')}
+                      : selectedGroup !== 'all' && !searchTerm && extFilter === 'all'
+                        ? t('emptyGroup')
+                        : t('emptyFiltered')}
                   </td>
                 </tr>
               )}
             </tbody>
           </table>
         </div>
+      </div>
+      </div>
       </div>
       </>
       )}
@@ -632,6 +1026,14 @@ export default function LikeExcelList() {
                           className="ml-2 text-[#1E6F64] hover:text-[#0E3B36] font-semibold text-xs bg-[#F0F8F6] hover:bg-[#E5F3F0] px-2.5 py-1.5 rounded-lg transition-colors"
                         >
                           {t('history')}
+                        </button>
+                        <button
+                          onClick={() => openMl(item, item.ownerEmail)}
+                          disabled={!item.editable}
+                          title={t('mlTitle')}
+                          className="ml-2 text-[#1E6F64] hover:text-[#0E3B36] font-semibold text-xs bg-[#F0F8F6] hover:bg-[#E5F3F0] px-2.5 py-1.5 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          {t('ml')}
                         </button>
                       </td>
                     </tr>

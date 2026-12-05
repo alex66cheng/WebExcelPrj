@@ -21,6 +21,14 @@ const LikeExcelList = lazy(() => import('./pages/ExcelList'));
 const DailyForecastChangePage = lazy(() => import('./pages/DailyForecastChangePage'));
 const DbConsole = lazy(() => import('./pages/DbConsole'));
 const FileRevisions = lazy(() => import('./pages/FileRevisions'));
+const PartList = lazy(() => import('./pages/PartData').then(m => ({ default: m.PartList })));
+const PartQuery = lazy(() => import('./pages/PartQuery'));
+const MasterTable = lazy(() => import('./pages/MasterTable'));
+const FaTemplateList = lazy(() => import('./pages/FaTemplates').then(m => ({ default: m.FaTemplateList })));
+const FaTemplateConfig = lazy(() => import('./pages/FaTemplates').then(m => ({ default: m.FaTemplateConfig })));
+const FaFilings = lazy(() => import('./pages/FaFilings'));
+const MlAnalysis = lazy(() => import('./pages/MlAnalysis'));
+const PartEditor = lazy(() => import('./pages/PartData').then(m => ({ default: m.PartEditor })));
 
 const pageFallback = <div className="p-6 text-gray-500">Loading…</div>;
 
@@ -49,9 +57,18 @@ export default function App() {
 
               {/* 🌟 新增：對接到 Layout.tsx 側邊欄點擊的網址路徑 */}
               <Route path="excel-mapping-setup" element={<ExcelMappingSetup />}/>
+              <Route path="parts" element={<PartList />}/>
+              <Route path="master/:table" element={<MasterTable />}/>
+              <Route path="parts/query" element={<PartQuery />}/>
+              <Route path="fa-filings" element={<FaFilings />}/>
+              <Route path="fa-templates" element={<FaTemplateList />}/>
+              <Route path="fa-templates/:id" element={<FaTemplateConfig />}/>
+              <Route path="parts/new" element={<PartEditor />}/>
+              <Route path="parts/:id" element={<PartEditor />}/>
               <Route path="like-excel-list" element={<LikeExcelList />}/>
               <Route path="db-console" element={<DbConsole />}/>
               <Route path="file-revisions" element={<FileRevisions />}/>
+              <Route path="ml-analysis" element={<MlAnalysis />}/>
 
               {/* 📊 新增：Report > Forecast Change */}
               <Route path="report/forecast-change" element={<DailyForecastChangePage />}/>

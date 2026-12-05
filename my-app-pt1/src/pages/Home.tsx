@@ -6,11 +6,11 @@ import { useNavigate } from 'react-router-dom';
 import LanguageSwitcher from '../components/LanguageSwitcher';
 import LoginPanel from '../components/LoginPanel';
 import { useAuth } from '../context/useAuth';
-import { useLanguage, useT } from '../i18n/useI18n';
+import { useT } from '../i18n/useI18n';
 import dict from '../i18n/locales/home';
 
-// "Contact Us" goes to the contact form on greenwave.com.tw, in the visitor's language.
-const CONTACT_URL = { en: 'https://greenwave.com.tw/en/#contact', ja: 'https://greenwave.com.tw/ja/#contact', 'zh-TW': 'https://greenwave.com.tw/#contact' };
+// "Contact Us" opens a mail to the Greenwave service inbox.
+const CONTACT_URL = 'mailto:service@greenwave.com.tw';
 
 const COMPARE_ROWS = [
   ['rowVersion', 'excelVersion', 'webVersion'],
@@ -60,7 +60,6 @@ export default function Home({ showLogin = false }: { showLogin?: boolean }) {
   const navigate = useNavigate();
   const { user, logout } = useAuth();
   const t = useT(dict);
-  const { lang } = useLanguage();
   // Where to go after signing in: Login → stay on the home page, Demo → Like Excel.
   const [loginTarget, setLoginTarget] = useState<string | null>(showLogin && !user ? '/' : null);
 
@@ -151,7 +150,7 @@ export default function Home({ showLogin = false }: { showLogin?: boolean }) {
 
             <div className="flex flex-wrap gap-4 mb-8">
               <a
-                href={CONTACT_URL[lang]}
+                href={CONTACT_URL}
                 className="px-8 py-3.5 rounded-full bg-[#1E6F64] text-white font-bold hover:bg-[#0E3B36] transition-colors"
               >
                 {t('contactUs')}
@@ -311,7 +310,7 @@ export default function Home({ showLogin = false }: { showLogin?: boolean }) {
           <h2 className="text-3xl font-bold mb-3">{t('ctaTitle')}</h2>
           <p className="text-[#CFD6D5] mb-8">{t('ctaBody')}</p>
           <a
-            href={CONTACT_URL[lang]}
+            href={CONTACT_URL}
             className="inline-block px-10 py-3.5 rounded-full bg-[#6BBBAE] text-[#0E3B36] font-bold hover:bg-white transition-colors"
           >
             {t('contactUs')}

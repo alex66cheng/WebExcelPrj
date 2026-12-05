@@ -5,6 +5,7 @@ import { useAuth } from '../context/useAuth';
 import LanguageSwitcher from './LanguageSwitcher';
 import { useT } from '../i18n/useI18n';
 import dict from '../i18n/locales/layout';
+import { MASTER_TABLES } from '../config/masterTables';
 
 // 暫時隱藏的側邊欄項目（路由仍可直接存取）
 const SHOW_DASHBOARD = false;
@@ -55,12 +56,15 @@ export default function Layout() {
   const [isFormsOpen, setIsFormsOpen] = useState(true);
   const [isSetupOpen, setIsSetupOpen] = useState(true);
   const [isReportOpen, setIsReportOpen] = useState(true);
+  const [isFaFilingOpen, setIsFaFilingOpen] = useState(true);
+  const [isMasterDataOpen, setIsMasterDataOpen] = useState(true);
 
   const [sidebarHidden, setSidebarHidden] = useState(readSidebarHidden);
 
   const { user } = useAuth();
   const t = useT(dict);
-  const fullBleed = FULL_BLEED_PATHS.includes(useLocation().pathname);
+  const { pathname } = useLocation();
+  const fullBleed = FULL_BLEED_PATHS.includes(pathname);
 
   useEffect(() => {
     try {
@@ -153,11 +157,52 @@ export default function Layout() {
 
             {isFormsOpen && (
               <div className="flex flex-col gap-1">
+                {/* FA 備案系統 group */}
+                <button
+                  onClick={() => setIsFaFilingOpen(!isFaFilingOpen)}
+                  className="w-full flex justify-between items-center p-2 pl-9 rounded-lg text-sm font-medium text-[#333333] hover:bg-[#F0F8F6] hover:text-[#1E6F64]"
+                >
+                  {t('faFiling')}
+                  <Chevron open={isFaFilingOpen} />
+                </button>
+                {isFaFilingOpen && (
+                  <div className="flex flex-col gap-1">
+                    {/* Master Data group — sub-node labels are English-only on purpose */}
+                    <button
+                      onClick={() => setIsMasterDataOpen(!isMasterDataOpen)}
+                      className="w-full flex justify-between items-center p-2 pl-12 rounded-lg text-sm font-medium text-[#333333] hover:bg-[#F0F8F6] hover:text-[#1E6F64]"
+                    >
+                      {t('masterData')}
+                      <Chevron open={isMasterDataOpen} />
+                    </button>
+                    {isMasterDataOpen && (
+                      <div className="flex flex-col gap-1">
+                        {MASTER_TABLES.map(m => (
+                          <NavLink key={m.slug} to={m.to} className={({ isActive }) => `flex items-center p-2 pl-16 rounded-lg text-sm ${isActive ? 'text-[#1E6F64] font-medium bg-[#E5F3F0]' : 'text-[#333333] hover:bg-[#F0F8F6] hover:text-[#1E6F64]'}`}>
+                            {m.label}
+                          </NavLink>
+                        ))}
+                      </div>
+                    )}
+                    <NavLink to="/parts/query" className={({ isActive }) => `flex items-center p-2 pl-12 rounded-lg text-sm ${isActive ? 'text-[#1E6F64] font-medium bg-[#E5F3F0]' : 'text-[#333333] hover:bg-[#F0F8F6] hover:text-[#1E6F64]'}`}>
+                      {t('partQuery')}
+                    </NavLink>
+                    <NavLink to="/fa-templates" className={({ isActive }) => `flex items-center p-2 pl-12 rounded-lg text-sm ${isActive ? 'text-[#1E6F64] font-medium bg-[#E5F3F0]' : 'text-[#333333] hover:bg-[#F0F8F6] hover:text-[#1E6F64]'}`}>
+                      {t('faTemplates')}
+                    </NavLink>
+                    <NavLink to="/fa-filings" className={({ isActive }) => `flex items-center p-2 pl-12 rounded-lg text-sm ${isActive ? 'text-[#1E6F64] font-medium bg-[#E5F3F0]' : 'text-[#333333] hover:bg-[#F0F8F6] hover:text-[#1E6F64]'}`}>
+                      {t('faFilings')}
+                    </NavLink>
+                  </div>
+                )}
                 <NavLink to="/like-excel-list" className={({ isActive }) => `flex items-center p-2 pl-9 rounded-lg text-sm ${isActive ? 'text-[#1E6F64] font-medium bg-[#E5F3F0]' : 'text-[#333333] hover:bg-[#F0F8F6] hover:text-[#1E6F64]'}`}>
                   {t('likeExcelList')}
                 </NavLink>
                 <NavLink to="/db-console" className={({ isActive }) => `flex items-center p-2 pl-9 rounded-lg text-sm ${isActive ? 'text-[#1E6F64] font-medium bg-[#E5F3F0]' : 'text-[#333333] hover:bg-[#F0F8F6] hover:text-[#1E6F64]'}`}>
                   {t('dbConsole')}
+                </NavLink>
+                <NavLink to="/ml-analysis" className={({ isActive }) => `flex items-center p-2 pl-9 rounded-lg text-sm ${isActive ? 'text-[#1E6F64] font-medium bg-[#E5F3F0]' : 'text-[#333333] hover:bg-[#F0F8F6] hover:text-[#1E6F64]'}`}>
+                  {t('mlAnalysis')}
                 </NavLink>
               </div>
             )}

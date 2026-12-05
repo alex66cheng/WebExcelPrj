@@ -7,6 +7,7 @@ const sql = require('mssql');
 const { DatabaseSync } = require('node:sqlite');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 const vm = require('vm'); // 🌟 原本的 Node.js 虛擬沙盒模組，完整保留
 const util = require('util');
 const url = require('url');
@@ -36,7 +37,8 @@ const app = express();
 const server = http.createServer(app);
 
 app.use(cors());
-app.use(express.json({ limit: '50mb' }));
+// 100mb: PARTS_ATTACHMENT saves up to 9 pictures × 5 MB as base64 data URLs in one request
+app.use(express.json({ limit: '100mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true, parameterLimit: 50000 }));
 
 // ==========================================
@@ -519,6 +521,51 @@ function getPoolEditLock(userDir, fileName, isOwner) {
     return { editDeadline, readOnly: !isOwner && expired };
 }
 
+// 📝 儲存格修改紀錄開關（擁有者設定，套用到所有編輯這個檔案的人），預設開啟
+function getPoolLogChanges(userDir, fileName) {
+    const meta = readPoolMeta(userDir);
+    return !(meta[fileName] && meta[fileName].logChanges === false);
+}
+
+// ------------------------------------------
+// 🗂️ 檔案群組 (Group) 層：只是一層「邏輯資料夾」，不搬動實體檔案
+//    群組清單存在使用者目錄下的 .pool-groups.json：[{ id, name, createdAt }]，
+//    檔案屬於哪個群組記在 .pool-meta.json 的 meta[fileName].groupId（沒有 = 未分組）。
+//    實體路徑不變，所以下載網址、共同編輯邀請、修訂紀錄、匯入流程都不受影響。
+// ------------------------------------------
+function poolGroupsFile(userDir) {
+    return path.join(userDir, '.pool-groups.json');
+}
+
+function readPoolGroups(userDir) {
+    try {
+        const file = poolGroupsFile(userDir);
+        if (!fs.existsSync(file)) return [];
+        const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+        return Array.isArray(parsed) ? parsed : [];
+    } catch (err) {
+        console.error('⚠️ 讀取檔案群組設定失敗，改以空白群組繼續:', err.message);
+        return [];
+    }
+}
+
+function writePoolGroups(userDir, groups) {
+    fs.writeFileSync(poolGroupsFile(userDir), JSON.stringify(groups, null, 2), 'utf8');
+}
+
+// 只回傳仍存在的群組 id，避免檔案指向已刪除的群組
+function resolveFileGroupId(meta, groups, fileName) {
+    const groupId = meta[fileName] && meta[fileName].groupId;
+    return groupId && groups.some(g => g.id === groupId) ? groupId : null;
+}
+
+function validateGroupName(req, raw) {
+    const name = String(raw || '').trim();
+    if (!name) return { error: msg(req, 'nameEmpty') };
+    if (name.length > 60) return { error: msg(req, 'nameTooLong') };
+    return { name };
+}
+
 // ------------------------------------------
 // 🤝 邀請他人共同編輯檔案池中的檔案
 //    以 MongoDB 記錄「誰的哪個檔案，邀請了哪個 email」，不搬動實體檔案，
@@ -579,6 +626,131 @@ async function resolvePoolFileAccess(req, fileName) {
     return { fullPath, userDir, ownerEmail, isOwner: ownerEmail === requesterEmail };
 }
 
+// 🗂️ 取得自己的檔案群組清單（含每個群組的檔案數）
+app.get('/api/excel-pool/groups', (req, res) => {
+    try {
+        const userDir = getUserPoolDir(req.user.email);
+        const groups = readPoolGroups(userDir);
+        const meta = readPoolMeta(userDir);
+        const counts = {};
+        fs.readdirSync(userDir)
+            .filter(name => ALLOWED_EXCEL_EXT.includes(path.extname(name).toLowerCase()))
+            .forEach(name => {
+                const gid = resolveFileGroupId(meta, groups, name);
+                if (gid) counts[gid] = (counts[gid] || 0) + 1;
+            });
+        return res.json({ success: true, groups: groups.map(g => ({ ...g, fileCount: counts[g.id] || 0 })) });
+    } catch (err) {
+        console.error('❌ 讀取檔案群組失敗:', err.message);
+        return res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+// 🗂️ 建立群組 body: { name }
+app.post('/api/excel-pool/groups', (req, res) => {
+    const { name, error } = validateGroupName(req, req.body && req.body.name);
+    if (error) return res.status(400).json({ success: false, message: error });
+    try {
+        const userDir = getUserPoolDir(req.user.email);
+        const groups = readPoolGroups(userDir);
+        if (groups.some(g => g.name.toLowerCase() === name.toLowerCase())) {
+            return res.status(400).json({ success: false, message: msg(req, 'groupNameDuplicate') });
+        }
+        const group = { id: crypto.randomBytes(8).toString('hex'), name, createdAt: new Date().toISOString() };
+        groups.push(group);
+        writePoolGroups(userDir, groups);
+        console.log(`🗂️ 已建立檔案群組: ${name}`);
+        return res.json({ success: true, message: msg(req, 'groupCreated'), group: { ...group, fileCount: 0 } });
+    } catch (err) {
+        console.error('❌ 建立檔案群組失敗:', err.message);
+        return res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+// 🗂️ 重新命名群組 body: { name }
+app.patch('/api/excel-pool/groups/:groupId', (req, res) => {
+    const { name, error } = validateGroupName(req, req.body && req.body.name);
+    if (error) return res.status(400).json({ success: false, message: error });
+    try {
+        const userDir = getUserPoolDir(req.user.email);
+        const groups = readPoolGroups(userDir);
+        const group = groups.find(g => g.id === req.params.groupId);
+        if (!group) return res.status(404).json({ success: false, message: msg(req, 'groupNotFound') });
+        if (groups.some(g => g.id !== group.id && g.name.toLowerCase() === name.toLowerCase())) {
+            return res.status(400).json({ success: false, message: msg(req, 'groupNameDuplicate') });
+        }
+        group.name = name;
+        writePoolGroups(userDir, groups);
+        return res.json({ success: true, message: msg(req, 'groupRenamed'), group });
+    } catch (err) {
+        console.error('❌ 重新命名檔案群組失敗:', err.message);
+        return res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+// 🗂️ 刪除群組：只刪群組本身，裡面的檔案保留並回到「未分組」
+app.delete('/api/excel-pool/groups/:groupId', (req, res) => {
+    try {
+        const userDir = getUserPoolDir(req.user.email);
+        const groups = readPoolGroups(userDir);
+        const remaining = groups.filter(g => g.id !== req.params.groupId);
+        if (remaining.length === groups.length) {
+            return res.status(404).json({ success: false, message: msg(req, 'groupNotFound') });
+        }
+        writePoolGroups(userDir, remaining);
+        const meta = readPoolMeta(userDir);
+        let changed = false;
+        Object.keys(meta).forEach(fileName => {
+            if (meta[fileName] && meta[fileName].groupId === req.params.groupId) {
+                delete meta[fileName].groupId;
+                changed = true;
+            }
+        });
+        if (changed) writePoolMeta(userDir, meta);
+        console.log(`🗂️ 已刪除檔案群組: ${req.params.groupId}`);
+        return res.json({ success: true, message: msg(req, 'groupDeleted') });
+    } catch (err) {
+        console.error('❌ 刪除檔案群組失敗:', err.message);
+        return res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+// 🗂️ 把一個或多個檔案移到某個群組 body: { fileNames: string[], groupId: string | null }（null = 未分組）
+app.post('/api/excel-pool/move-to-group', (req, res) => {
+    const fileNames = Array.isArray(req.body && req.body.fileNames) ? req.body.fileNames : [];
+    const groupId = (req.body && req.body.groupId) || null;
+    if (fileNames.length === 0) {
+        return res.status(400).json({ success: false, message: msg(req, 'fileNotFound') });
+    }
+    try {
+        const userDir = getUserPoolDir(req.user.email);
+        if (groupId && !readPoolGroups(userDir).some(g => g.id === groupId)) {
+            return res.status(404).json({ success: false, message: msg(req, 'groupNotFound') });
+        }
+        const meta = readPoolMeta(userDir);
+        const moved = [];
+        fileNames.forEach(raw => {
+            const fullPath = resolvePoolFile(userDir, raw);
+            if (!fullPath || !fs.existsSync(fullPath)) return;
+            const fileName = path.basename(fullPath);
+            const entry = { ...meta[fileName] };
+            if (groupId) entry.groupId = groupId;
+            else delete entry.groupId;
+            meta[fileName] = entry;
+            moved.push(fileName);
+        });
+        if (moved.length === 0) {
+            return res.status(404).json({ success: false, message: msg(req, 'fileNotFound') });
+        }
+        writePoolMeta(userDir, meta);
+        console.log(`🗂️ 已移動 ${moved.length} 個檔案到群組 ${groupId || '(未分組)'}`);
+        return res.json({ success: true, message: msg(req, 'fileGroupUpdated'), fileNames: moved, groupId });
+    } catch (err) {
+        console.error('❌ 移動檔案群組失敗:', err.message);
+        return res.status(500).json({ success: false, message: err.message });
+    }
+});
+
 // 上傳一個或多個 Excel 檔案進檔案池
 app.post('/api/excel-pool/upload', (req, res) => {
     uploadPool.array('files', 20)(req, res, (err) => {
@@ -594,6 +766,16 @@ app.post('/api/excel-pool/upload', (req, res) => {
             originalName: decodeOriginalName(f.originalname),
             size: f.size
         }));
+        // 從某個群組上傳時（multipart 欄位 groupId），新檔直接歸入該群組
+        const uploadGroupId = req.body && req.body.groupId;
+        if (uploadGroupId) {
+            const userDir = getUserPoolDir(req.user.email);
+            if (readPoolGroups(userDir).some(g => g.id === uploadGroupId)) {
+                const meta = readPoolMeta(userDir);
+                saved.forEach(f => { meta[f.fileName] = { ...meta[f.fileName], groupId: uploadGroupId }; });
+                writePoolMeta(userDir, meta);
+            }
+        }
         console.log(`💾 已存入 Excel 檔案池 (${saved.length} 筆):`, saved.map(s => s.fileName).join(', '));
         return res.json({ success: true, message: msg(req, 'uploadedCount', { count: saved.length }), files: saved });
     });
@@ -604,6 +786,7 @@ app.get('/api/excel-pool/list', (req, res) => {
     try {
         const userDir = getUserPoolDir(req.user.email);
         const meta = readPoolMeta(userDir);
+        const groups = readPoolGroups(userDir);
         const files = fs.readdirSync(userDir)
             .filter(name => ALLOWED_EXCEL_EXT.includes(path.extname(name).toLowerCase()))
             .map(name => {
@@ -615,6 +798,7 @@ app.get('/api/excel-pool/list', (req, res) => {
                     ext: ext,
                     editable: EDITABLE_EXCEL_EXT.includes(ext), // 僅 OOXML 格式可於線上編輯器開啟
                     editDeadline: (meta[name] && meta[name].editDeadline) || null,
+                    groupId: resolveFileGroupId(meta, groups, name),
                     size: stat.size,
                     uploadedAt: stat.mtime.toISOString()
                 };
@@ -692,6 +876,31 @@ app.patch('/api/excel-pool/:fileName/deadline', (req, res) => {
     }
 });
 
+// 📝 開啟 / 關閉單一檔案的儲存格修改紀錄（僅擁有者本人可設定）
+//    body: { enabled: boolean }
+app.patch('/api/excel-pool/:fileName/logging', (req, res) => {
+    const userDir = getUserPoolDir(req.user.email);
+    const fullPath = resolvePoolFile(userDir, req.params.fileName);
+    if (!fullPath || !fs.existsSync(fullPath)) {
+        return res.status(404).json({ success: false, message: msg(req, 'fileNotFound') });
+    }
+    const enabled = !!(req.body && req.body.enabled);
+    try {
+        const fileName = path.basename(fullPath);
+        const meta = readPoolMeta(userDir);
+        const entry = { ...meta[fileName] };
+        if (enabled) delete entry.logChanges;
+        else entry.logChanges = false;
+        meta[fileName] = entry;
+        writePoolMeta(userDir, meta);
+        console.log(`📝 ${fileName} 儲存格修改紀錄已${enabled ? '開啟' : '關閉'}`);
+        return res.json({ success: true, message: msg(req, enabled ? 'logChangesOn' : 'logChangesOff'), fileName, logChanges: enabled });
+    } catch (err) {
+        console.error('❌ 設定修改紀錄開關失敗:', err.message);
+        return res.status(500).json({ success: false, message: err.message });
+    }
+});
+
 // 開啟檔案池中的檔案，轉成 Syncfusion Spreadsheet 可載入的 JSON
 app.get('/api/excel-pool/open/:fileName', async (req, res) => {
     const access = await resolvePoolFileAccess(req, req.params.fileName);
@@ -729,6 +938,7 @@ app.get('/api/excel-pool/open/:fileName', async (req, res) => {
             isOwner,
             editDeadline,
             readOnly,
+            logChanges: getPoolLogChanges(userDir, fileName),
             jsonObject: JSON.stringify(result)
         });
     } catch (err) {
@@ -802,7 +1012,7 @@ function populateWorksheetFromSpreadsheetJson(worksheet, sourceSheet) {
             const alignment = {};
             if (style.textAlign) alignment.horizontal = style.textAlign;
             if (style.verticalAlign) alignment.vertical = style.verticalAlign;
-            if (style.wrap) alignment.wrapText = true;
+            if (cell.wrap || style.wrap) alignment.wrapText = true; // cell.wrap is Syncfusion's flag
             if (Object.keys(alignment).length > 0) targetCell.alignment = alignment;
 
             // 🖼️ 框線：還原成實際的線寬/線型/顏色，而不是全部寫死成 1px 黑色細線
@@ -977,7 +1187,8 @@ app.post('/api/excel-pool/save', async (req, res) => {
         if (targetName !== sourceName) {
             const meta = readPoolMeta(userDir);
             const baseName = (meta[sourceName] && meta[sourceName].displayName) || defaultDisplayName(sourceName);
-            meta[targetName] = { displayName: `${baseName} (編輯版)`, updatedAt: new Date().toISOString() };
+            const sourceGroupId = meta[sourceName] && meta[sourceName].groupId;
+            meta[targetName] = { displayName: `${baseName} (編輯版)`, updatedAt: new Date().toISOString(), ...(sourceGroupId ? { groupId: sourceGroupId } : {}) };
             writePoolMeta(userDir, meta);
         }
 
@@ -998,6 +1209,108 @@ app.post('/api/excel-pool/save', async (req, res) => {
         });
     } catch (err) {
         console.error('❌ 回存檔案池失敗:', err.message);
+        return res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+// 🗃️ FA 備案文件池：在 Like Excel（?faFiling=<id>）開啟/編輯，回存到同一個池內檔案
+//    檔案與資料列由 fa-master/filings.js 管理，這裡只負責 xlsx ↔ Syncfusion JSON 轉換。
+function faFilingError(req, res, err) {
+    const known = app.locals.faFilingErrorMessage && app.locals.faFilingErrorMessage(req, err);
+    if (known) return res.status(known.status).json({ success: false, message: known.message });
+    console.error('❌ FA 備案文件開檔/回存失敗:', err.message);
+    return res.status(500).json({ success: false, message: err.message });
+}
+
+app.get('/api/fa-filings/:id/open', async (req, res) => {
+    try {
+        const { fullPath, file } = app.locals.faFilingFile(req.params.id);
+        const { result, sheetCount, sheetNames } = await excelBufferToSpreadsheetJson(fs.readFileSync(fullPath));
+        return res.json({
+            success: true,
+            id: file.id,
+            fileName: file.fileName,
+            sheetCount,
+            sheetNames,
+            canSave: path.extname(fullPath).toLowerCase() === '.xlsx',
+            jsonObject: JSON.stringify(result),
+        });
+    } catch (err) {
+        return faFilingError(req, res, err);
+    }
+});
+
+app.post('/api/fa-filings/:id/save', async (req, res) => {
+    try {
+        const { fullPath } = app.locals.faFilingFile(req.params.id);
+        if (path.extname(fullPath).toLowerCase() !== '.xlsx') {
+            return res.status(400).json({ success: false, message: msg(req, 'overwriteNotSupported', { ext: path.extname(fullPath) }) });
+        }
+        const spreadsheetData = req.body && req.body.spreadsheetData;
+        const workbookJson = spreadsheetData && (spreadsheetData.Workbook || spreadsheetData);
+        if (!workbookJson || !workbookJson.sheets || workbookJson.sheets.length === 0) {
+            return res.status(400).json({ success: false, message: msg(req, 'invalidSpreadsheetData') });
+        }
+        // 與檔案池「覆蓋回存」相同：在原檔上就地覆寫，保留隱藏工作表、圖片、頁面設定等
+        const stateByName = {};
+        let base = null;
+        try {
+            base = new ExcelJS.Workbook();
+            await base.xlsx.readFile(fullPath);
+            base.worksheets.forEach(ws => { stateByName[ws.name] = ws.state; });
+        } catch (e) {
+            base = null;
+        }
+        const workbook = base
+            ? patchWorkbookFromSpreadsheetJson(base, workbookJson, stateByName)
+            : spreadsheetJsonToWorkbook(workbookJson, stateByName);
+        const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
+        fs.writeFileSync(fullPath, buffer);
+        app.locals.touchFaFiling(req.params.id, buffer.length, req);
+        return res.json({ success: true, message: msg(req, 'overwritten') });
+    } catch (err) {
+        return faFilingError(req, res, err);
+    }
+});
+
+// 🆕 線上建立的新工作表存入自己的檔案池（like-excel?new=1 模式）
+//    body: { displayName, fileName?, spreadsheetData }
+//    - 沒帶 fileName：依 displayName 建立新檔（同名自動加 (2)、(3)…）
+//    - 帶 fileName（第一次存檔後回傳的實體檔名）：覆寫自己檔案池中的那個檔
+//    這個模式刻意不寫入任何儲存格/存檔修訂紀錄。
+app.post('/api/excel-pool/create', async (req, res) => {
+    const { displayName: rawDisplayName, fileName, spreadsheetData } = req.body || {};
+    const workbookJson = spreadsheetData && (spreadsheetData.Workbook || spreadsheetData);
+    if (!workbookJson || !workbookJson.sheets || workbookJson.sheets.length === 0) {
+        return res.status(400).json({ success: false, message: msg(req, 'invalidSpreadsheetData') });
+    }
+    const displayName = String(rawDisplayName || '').trim().slice(0, 120) || 'New Sheet';
+
+    try {
+        const userDir = getUserPoolDir(req.user.email);
+        let targetName = null;
+        if (fileName) {
+            const fullPath = resolvePoolFile(userDir, fileName);
+            if (fullPath && fs.existsSync(fullPath) && path.extname(fullPath).toLowerCase() === '.xlsx') {
+                targetName = path.basename(fullPath);
+            }
+        }
+        if (!targetName) {
+            const base = displayName.replace(/\.xlsx$/i, '');
+            targetName = uniquePoolName(userDir, `${base}.xlsx`);
+        }
+
+        const workbook = spreadsheetJsonToWorkbook(workbookJson);
+        await workbook.xlsx.writeFile(path.join(userDir, targetName));
+
+        const meta = readPoolMeta(userDir);
+        meta[targetName] = { ...meta[targetName], displayName, updatedAt: new Date().toISOString() };
+        writePoolMeta(userDir, meta);
+
+        console.log(`🆕 新工作表已存入檔案池: ${targetName} (共 ${workbookJson.sheets.length} 個工作表)`);
+        return res.json({ success: true, message: msg(req, 'savedAs', { name: targetName }), fileName: targetName, displayName });
+    } catch (err) {
+        console.error('❌ 新工作表存入檔案池失敗:', err.message);
         return res.status(500).json({ success: false, message: err.message });
     }
 });
@@ -1123,6 +1436,11 @@ app.post('/api/excel-pool/:fileName/revisions', async (req, res) => {
     const fileName = path.basename(access.fullPath);
     if (getPoolEditLock(access.userDir, fileName, access.isOwner).readOnly) {
         return res.status(403).json({ success: false, message: msg(req, 'deadlinePassedReadOnly') });
+    }
+
+    // 📝 擁有者已關閉這個檔案的修改紀錄：不寫入（回傳成功，避免前端報錯）
+    if (!getPoolLogChanges(access.userDir, fileName)) {
+        return res.json({ success: true, skipped: true });
     }
 
     const { cellAddress, oldValue, newValue, reason } = req.body || {};
@@ -1505,7 +1823,7 @@ function buildSpreadsheetSheetJson(worksheet, themeColors, hiddenSheetNames, opt
                 if (cell.alignment.vertical) {
                     cellObj.style.verticalAlign = cell.alignment.vertical === 'middle' ? 'middle' : cell.alignment.vertical;
                 }
-                if (cell.alignment.wrapText) cellObj.style.wrap = true;
+                if (cell.alignment.wrapText) cellObj.wrap = true; // Syncfusion wraps on the cell-level flag, not a style property
             }
 
             // 🔢 數字格式（貨幣/百分比/日期等）：先前完全沒有回傳，導致格式化後的數字
@@ -1517,7 +1835,10 @@ function buildSpreadsheetSheetJson(worksheet, themeColors, hiddenSheetNames, opt
             cells[c - 1] = cellObj;
         }
 
-        formattedRows[rowNumber - 1] = { cells: cells, height: row.height ? row.height * 1.33 : 20 };
+        formattedRows[rowNumber - 1] = { cells: cells, height: row.height ? Math.round(row.height * 1.33) : 20 };
+        // 📏 原檔有存列高的列標成 customHeight：否則 Syncfusion 會對含「自動換行」儲存格的列自動調整列高，
+        //    把列縮成只容得下文字的高度，原檔的列高跑掉，錨定在該列的圖片也會跑到格子外面
+        if (row.height) formattedRows[rowNumber - 1].customHeight = true;
         // 🙈 原檔隱藏的列要帶 hidden 給 Syncfusion，否則開檔後隱藏列全部跑出來
         if (row.hidden) formattedRows[rowNumber - 1].hidden = true;
     });
@@ -1526,7 +1847,7 @@ function buildSpreadsheetSheetJson(worksheet, themeColors, hiddenSheetNames, opt
     const columns = [];
     for (let c = 1; c <= maxColCount; c++) {
         const col = worksheet.getColumn(c);
-        const colObj = { width: col.width ? col.width * 7 : 64 };
+        const colObj = { width: col.width ? Math.round(col.width * 7) : 64 };
         // 🙈 原檔隱藏的欄同樣要帶 hidden，否則開檔後隱藏欄全部顯示出來
         if (col.hidden) colObj.hidden = true;
         columns.push(colObj);
@@ -1574,7 +1895,102 @@ function buildSpreadsheetSheetJson(worksheet, themeColors, hiddenSheetNames, opt
         row.cells.forEach(cell => { if (cell) delete cell.inMerge; });
     });
 
+    attachWorksheetImages(worksheet, formattedRows, columns);
+
     return { name: worksheet.name, rows: formattedRows, columns: columns };
+}
+
+// 🖼️ 把工作表裡的嵌入圖片（drawing 裡的 picture）帶給 Syncfusion：
+//    Syncfusion 的圖片是掛在「錨點儲存格」的 cell.image = [{ src, width, height, top, left }]，
+//    top/left 是相對整張工作表左上角的絕對像素，所以要用跟上面一樣的列高/欄寬換算出位置。
+//    Excel 的錨點偏移量是 EMU（9525 EMU = 1px），以「錨點在該格內的相對比例」換算到
+//    Syncfusion 的格子大小，避免兩邊欄寬換算略有差異時圖片跑出原本的格子。
+//    回存時走的是就地覆寫原檔（patchWorkbookFromSpreadsheetJson），原檔圖片本來就原封不動保留。
+function attachWorksheetImages(worksheet, formattedRows, columns) {
+    let images;
+    try {
+        images = worksheet.getImages ? worksheet.getImages() : [];
+    } catch (e) {
+        return;
+    }
+    if (!images || images.length === 0) return;
+
+    const EMU_PER_PX = 9525;
+    const colPx = c => {               // c: 0-based
+        const col = columns[c];
+        if (col && col.hidden) return 0;
+        return col && col.width ? col.width : 64;
+    };
+    const rowPx = r => {               // r: 0-based
+        const row = formattedRows[r];
+        if (row && row.hidden) return 0;
+        return row && row.height ? row.height : 20;
+    };
+    // Excel 原生的格子像素大小，用來把 EMU 偏移量換算成「格內比例」
+    const excelColPx = c => {
+        const w = worksheet.getColumn(c + 1).width;
+        return w ? w * 7 + 5 : 64;
+    };
+    const excelRowPx = r => {
+        const h = worksheet.getRow(r + 1).height;
+        return h ? h * 4 / 3 : 20;
+    };
+    const colLeft = c => { let x = 0; for (let i = 0; i < c; i++) x += colPx(i); return x; };
+    const rowTop = r => { let y = 0; for (let i = 0; i < r; i++) y += rowPx(i); return y; };
+    const toX = (col, offEmu) => colLeft(col) + Math.min(1, (offEmu || 0) / EMU_PER_PX / excelColPx(col)) * colPx(col);
+    const toY = (row, offEmu) => rowTop(row) + Math.min(1, (offEmu || 0) / EMU_PER_PX / excelRowPx(row)) * rowPx(row);
+
+    images.forEach((img, idx) => {
+        try {
+            const media = worksheet.workbook.getImage(img.imageId);
+            if (!media) return;
+            const range = img.range || {};
+            const tl = range.tl;
+            if (!tl) return;
+            const tlCol = tl.nativeCol ?? Math.floor(tl.col);
+            const tlRow = tl.nativeRow ?? Math.floor(tl.row);
+
+            const left = toX(tlCol, tl.nativeColOff);
+            const top = toY(tlRow, tl.nativeRowOff);
+            let width, height;
+            if (range.br) {
+                const br = range.br;
+                width = toX(br.nativeCol ?? Math.floor(br.col), br.nativeColOff) - left;
+                height = toY(br.nativeRow ?? Math.floor(br.row), br.nativeRowOff) - top;
+            }
+            if ((!width || !height) && range.ext) {
+                width = range.ext.width;
+                height = range.ext.height;
+            }
+            if (!width || !height || width <= 0 || height <= 0) return;
+
+            let src;
+            const ext = String(media.extension || 'png').toLowerCase().replace('jpg', 'jpeg');
+            if (media.buffer) {
+                src = `data:image/${ext};base64,${Buffer.from(media.buffer).toString('base64')}`;
+            } else if (media.base64) {
+                src = String(media.base64).startsWith('data:') ? media.base64 : `data:image/${ext};base64,${media.base64}`;
+            } else {
+                return;
+            }
+
+            if (!formattedRows[tlRow]) formattedRows[tlRow] = { cells: [], height: Math.round(excelRowPx(tlRow)) };
+            const row = formattedRows[tlRow];
+            if (!row.cells[tlCol]) row.cells[tlCol] = {};
+            const cell = row.cells[tlCol];
+            if (!cell.image) cell.image = [];
+            cell.image.push({
+                src,
+                id: `xlimg_${worksheet.id}_${idx}`,
+                width: Math.round(width),
+                height: Math.round(height),
+                top: Math.round(top),
+                left: Math.round(left)
+            });
+        } catch (e) {
+            console.warn('⚠️ 讀取工作表圖片失敗:', e.message);
+        }
+    });
 }
 
 async function excelBufferToSpreadsheetJson(fileBuffer, options = {}) {
@@ -1611,6 +2027,15 @@ async function excelBufferToSpreadsheetJson(fileBuffer, options = {}) {
         sheetNames: visibleWorksheets.map(ws => ws.name)
     };
 }
+
+// 🗂️ FA 備案系統 > Master Data (8 tables, shared SQLite) — 見 fa-master/routes.js
+require('./fa-master/routes')(app);
+
+// 🤖 CatBoost / XGBoost / LightGBM 分析（檔案池工作表）— 見 ml/routes.js
+require('./ml/routes')(app, {
+    msg, resolvePoolFileAccess, getUserPoolDir, readPoolMeta, writePoolMeta,
+    readPoolGroups, uniquePoolName, defaultDisplayName,
+});
 
 app.post('/api/spreadsheet/open', uploadMemory.single('file'), async (req, res) => {
     console.log("-----------------------------------------");
@@ -1707,14 +2132,14 @@ app.post('/api/spreadsheet/openXX', uploadMemory.single('file'), async (req, res
                     if (cell.alignment.vertical) {
                         cellObj.style.verticalAlign = cell.alignment.vertical === 'middle' ? 'middle' : cell.alignment.vertical;
                     }
-                    if (cell.alignment.wrapText) cellObj.style.wrap = true;
+                    if (cell.alignment.wrapText) cellObj.wrap = true; // Syncfusion: cell-level flag
                 }
                 cells[colNumber - 1] = cellObj;
             });
-            formattedRows[rowNumber - 1] = { cells: cells, height: row.height ? row.height * 1.33 : 20 };
+            formattedRows[rowNumber - 1] = { cells: cells, height: row.height ? Math.round(row.height * 1.33) : 20 };
         });
 
-        const columns = worksheet.columns.map(col => ({ width: col.width ? col.width * 7 : 64 }));
+        const columns = worksheet.columns.map(col => ({ width: col.width ? Math.round(col.width * 7) : 64 }));
 
         if (worksheet._merges) {
             Object.values(worksheet._merges).forEach(merge => {
@@ -2887,6 +3312,298 @@ app.post('/api/auth/google', async (req, res) => {
 
 app.get('/api/auth/me', (req, res) => {
     res.json({ success: true, user: req.user });
+});
+
+// ========================================================
+// 🔩 零件資料維護 (Component data) — MongoDB excel_import_system.parts
+//    全公司共用一份資料（不分使用者），以 Part No. + 備案客戶代碼 為唯一鍵。
+//    設備圖片以 data URL（前端已壓縮）直接存在文件內，免去另外的靜態檔案授權問題。
+// ========================================================
+const PART_TEXT_FIELDS = [
+    'partNo', 'customerCode', 'nameEn', 'nameZh', 'material', 'composition',
+    'ratedPower', 'brand', 'model', 'tensileStrength', 'diameter', 'origin',
+    'unit', 'description', 'machine', 'netWeight', 'hsCode', 'declaration1',
+    'declaration2', 'qa', 'bodyBrandModel', 'extraInfo', 'confirmedBy',
+];
+const partSchemaDef = {};
+for (const f of PART_TEXT_FIELDS) partSchemaDef[f] = { type: String, default: '', trim: true };
+partSchemaDef.partNo.required = true;
+partSchemaDef.images = { type: [String], default: ['', '', ''] };      // data URL 或空字串
+partSchemaDef.imageNone = { type: [Boolean], default: [false, false, false] }; // 「無」勾選
+partSchemaDef.createdBy = String;
+partSchemaDef.updatedBy = String;
+const partSchema = new mongoose.Schema(partSchemaDef, { timestamps: true });
+partSchema.index({ partNo: 1, customerCode: 1 }, { unique: true });
+const Part = mongoose.connection.useDb('excel_import_system').model('Part', partSchema, 'parts');
+
+function pickPartFields(body) {
+    const out = {};
+    for (const f of PART_TEXT_FIELDS) {
+        if (body[f] !== undefined && body[f] !== null) out[f] = String(body[f]);
+    }
+    if (Array.isArray(body.images)) {
+        out.images = [0, 1, 2].map(i => {
+            const v = body.images[i];
+            return typeof v === 'string' && (v === '' || v.startsWith('data:image/')) ? v : '';
+        });
+    }
+    if (Array.isArray(body.imageNone)) out.imageNone = [0, 1, 2].map(i => !!body.imageNone[i]);
+    return out;
+}
+
+function escapeRegex(s) {
+    return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// 清單：不帶圖片（避免回傳過大），支援關鍵字搜尋
+app.get('/api/parts', async (req, res) => {
+    try {
+        const q = String(req.query.q || '').trim();
+        const filter = q
+            ? { $or: ['partNo', 'customerCode', 'nameEn', 'nameZh', 'brand', 'model'].map(f => ({ [f]: { $regex: escapeRegex(q), $options: 'i' } })) }
+            : {};
+        const parts = await Part.find(filter)
+            .select('partNo customerCode nameEn nameZh brand model unit confirmedBy updatedBy updatedAt')
+            .sort({ updatedAt: -1 })
+            .limit(500)
+            .lean();
+        res.json({ success: true, parts });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+// 🔎 FA 備案文件 (FA Filing File)：依備案客戶代碼 + 多筆 Part No. 查詢，回傳完整資料（含圖片）
+app.post('/api/parts/query', async (req, res) => {
+    try {
+        const customerCode = String((req.body && req.body.customerCode) || '').trim();
+        const partNos = [...new Set((Array.isArray(req.body && req.body.partNos) ? req.body.partNos : [])
+            .map(s => String(s || '').trim()).filter(Boolean))].slice(0, 1000);
+        const filter = {};
+        if (customerCode) filter.customerCode = customerCode;
+        if (partNos.length) filter.partNo = { $in: partNos };
+        if (!customerCode && !partNos.length) {
+            return res.status(400).json({ success: false, message: msg(req, 'partQueryEmpty') });
+        }
+        const parts = await Part.find(filter).sort({ partNo: 1, customerCode: 1 }).limit(1000).lean();
+        // 依使用者輸入的 Part No. 順序排列，並列出查不到的料號
+        if (partNos.length) {
+            const order = new Map(partNos.map((p, i) => [p, i]));
+            parts.sort((a, b) => (order.get(a.partNo) ?? 0) - (order.get(b.partNo) ?? 0));
+        }
+        const found = new Set(parts.map(p => p.partNo));
+        res.json({ success: true, parts, notFound: partNos.filter(p => !found.has(p)) });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+// 📥 FA 備案文件匯出 Excel（含設備圖片）。lang 決定標題語言，origin 寫入表頭的原產國。
+const PART_EXPORT_COLUMNS = [
+    ['partNo', 'Part No.', 18], ['customerCode', '備案客戶代碼', 12], ['nameEn', '零件英文名稱', 26],
+    ['nameZh', '零件中文名稱', 16], ['material', '材質', 14], ['composition', '產品組成', 14],
+    ['ratedPower', '額定功率', 10], ['brand', '品牌', 12], ['model', '規格型號Model', 16],
+    ['tensileStrength', '抗拉強度(N/MM2)', 12], ['diameter', '桿徑(MM)', 14], ['origin', '原產國', 10],
+    ['unit', '單位', 8], ['description', '詳細說明', 30], ['machine', '使用機器', 14],
+    ['netWeight', '料號單pcs淨重值', 12], ['hsCode', '商品編碼', 14], ['declaration1', '申報要素1', 30],
+    ['declaration2', '申報要素2', 20], ['qa', 'Q&A', 16], ['bodyBrandModel', '本體上品牌/型號', 14],
+    ['extraInfo', '訊息補充', 16], ['confirmedBy', '確認人員', 10],
+];
+
+// 匯出語言：欄位標題 [en, ja, vi, th, zh-CN, ms]（繁中沿用 PART_EXPORT_COLUMNS 的標題）
+const PART_EXPORT_LANG_INDEX = { en: 0, ja: 1, vi: 2, th: 3, 'zh-CN': 4, ms: 5 };
+const PART_EXPORT_I18N = {
+    partNo: ['Part No.', 'Part No.', 'Part No.', 'Part No.', 'Part No.', 'Part No.'],
+    customerCode: ['Filed customer code', '届出顧客コード', 'Mã khách hàng đăng ký', 'รหัสลูกค้าที่ยื่น', '备案客户代码', 'Kod pelanggan berdaftar'],
+    nameEn: ['Part name (EN)', '部品名（英語）', 'Tên linh kiện (tiếng Anh)', 'ชื่อชิ้นส่วน (อังกฤษ)', '零件英文名称', 'Nama komponen (BI)'],
+    nameZh: ['Part name (ZH)', '部品名（中国語）', 'Tên linh kiện (tiếng Trung)', 'ชื่อชิ้นส่วน (จีน)', '零件中文名称', 'Nama komponen (Cina)'],
+    material: ['Material', '材質', 'Vật liệu', 'วัสดุ', '材质', 'Bahan'],
+    composition: ['Composition', '製品構成', 'Thành phần sản phẩm', 'ส่วนประกอบ', '产品组成', 'Komposisi'],
+    ratedPower: ['Rated power', '定格出力', 'Công suất định mức', 'กำลังไฟพิกัด', '额定功率', 'Kuasa terkadar'],
+    brand: ['Brand', 'ブランド', 'Thương hiệu', 'ยี่ห้อ', '品牌', 'Jenama'],
+    model: ['Model', '型番 Model', 'Model', 'รุ่น Model', '规格型号Model', 'Model'],
+    tensileStrength: ['Tensile strength (N/MM2)', '引張強度(N/MM2)', 'Độ bền kéo (N/MM2)', 'ความต้านแรงดึง (N/MM2)', '抗拉强度(N/MM2)', 'Kekuatan tegangan (N/MM2)'],
+    diameter: ['Rod diameter (MM)', 'ロッド径(MM)', 'Đường kính trục (MM)', 'เส้นผ่านศูนย์กลางก้าน (MM)', '杆径(MM)', 'Diameter rod (MM)'],
+    origin: ['Country of origin', '原産国', 'Xuất xứ', 'ประเทศต้นกำเนิด', '原产国', 'Negara asal'],
+    unit: ['Unit', '単位', 'Đơn vị', 'หน่วย', '单位', 'Unit'],
+    description: ['Description', '詳細説明', 'Mô tả chi tiết', 'รายละเอียด', '详细说明', 'Penerangan'],
+    machine: ['Machine used', '使用機械', 'Máy sử dụng', 'เครื่องจักรที่ใช้', '使用机器', 'Mesin digunakan'],
+    netWeight: ['Net weight per pc', '1個あたり正味重量', 'Trọng lượng tịnh/cái', 'น้ำหนักสุทธิต่อชิ้น', '料号单pcs净重值', 'Berat bersih sekeping'],
+    hsCode: ['HS code', '商品コード', 'Mã HS', 'พิกัด HS', '商品编码', 'Kod HS'],
+    declaration1: ['Declaration elements 1', '申告要素1', 'Yếu tố khai báo 1', 'ข้อมูลสำแดง 1', '申报要素1', 'Elemen pengisytiharan 1'],
+    declaration2: ['Declaration elements 2', '申告要素2', 'Yếu tố khai báo 2', 'ข้อมูลสำแดง 2', '申报要素2', 'Elemen pengisytiharan 2'],
+    qa: ['Q&A', 'Q&A', 'Hỏi đáp', 'ถาม-ตอบ', 'Q&A', 'Soal jawab'],
+    bodyBrandModel: ['Brand/model on body', '本体上のブランド/型番', 'Thương hiệu/model trên thân', 'ยี่ห้อ/รุ่นบนตัวเครื่อง', '本体上品牌/型号', 'Jenama/model pada badan'],
+    extraInfo: ['Additional info', '補足情報', 'Thông tin bổ sung', 'ข้อมูลเพิ่มเติม', '信息补充', 'Maklumat tambahan'],
+    confirmedBy: ['Confirmed by', '確認者', 'Người xác nhận', 'ผู้ยืนยัน', '确认人员', 'Disahkan oleh'],
+};
+const PART_EXPORT_TEXT = {
+    'zh-TW': { title: 'FA 備案文件', customer: '客戶', origin: '原產國', time: '查詢時間', count: '筆數', image: '設備圖片', none: '無', locale: 'zh-TW' },
+    en: { title: 'FA Filing File', customer: 'Customer', origin: 'Country of origin', time: 'Query time', count: 'Records', image: 'Photo ', none: 'None', locale: 'en-US' },
+    ja: { title: 'FA 届出ファイル', customer: '顧客', origin: '原産国', time: '照会日時', count: '件数', image: '設備画像', none: 'なし', locale: 'ja-JP' },
+    vi: { title: 'Hồ sơ đăng ký FA', customer: 'Khách hàng', origin: 'Xuất xứ', time: 'Thời gian tra cứu', count: 'Số bản ghi', image: 'Hình thiết bị ', none: 'Không', locale: 'vi-VN' },
+    th: { title: 'เอกสารยื่น FA', customer: 'ลูกค้า', origin: 'ประเทศต้นกำเนิด', time: 'เวลาที่ค้นหา', count: 'จำนวนรายการ', image: 'รูปอุปกรณ์ ', none: 'ไม่มี', locale: 'th-TH' },
+    'zh-CN': { title: 'FA 备案文件', customer: '客户', origin: '原产国', time: '查询时间', count: '笔数', image: '设备图片', none: '无', locale: 'zh-CN' },
+    ms: { title: 'Fail Pemfailan FA', customer: 'Pelanggan', origin: 'Negara asal', time: 'Masa pertanyaan', count: 'Rekod', image: 'Gambar peralatan ', none: 'Tiada', locale: 'ms-MY' },
+};
+
+app.post('/api/parts/export', async (req, res) => {
+    try {
+        const body = req.body || {};
+        const parts = Array.isArray(body.parts) ? body.parts.slice(0, 1000) : [];
+        const withImages = body.includeImages !== false;
+        const wb = new ExcelJS.Workbook();
+        const lang = PART_EXPORT_TEXT[body.lang] ? body.lang : 'zh-TW';
+        const tx = PART_EXPORT_TEXT[lang];
+        const li = PART_EXPORT_LANG_INDEX[lang] ?? -1;
+        const colTitle = ([key, zh]) => (li < 0 ? zh : PART_EXPORT_I18N[key][li]);
+        const ws = wb.addWorksheet(tx.title);
+
+        const imgCols = withImages ? 3 : 0;
+        const totalCols = PART_EXPORT_COLUMNS.length + imgCols;
+        ws.getCell('A1').value = tx.title;
+        ws.getCell('A1').font = { bold: true, size: 14 };
+        const info = [
+            [tx.customer, body.customer], [tx.origin, body.origin],
+            [tx.time, new Date().toLocaleString(tx.locale, { hour12: false })], [tx.count, String(parts.length)],
+        ];
+        info.forEach(([k, v], i) => {
+            ws.getCell(2 + i, 1).value = k;
+            ws.getCell(2 + i, 1).font = { bold: true };
+            ws.getCell(2 + i, 2).value = v ? String(v) : '';
+        });
+
+        const headerRow = 2 + info.length + 1;
+        const headers = PART_EXPORT_COLUMNS.map(colTitle);
+        if (withImages) headers.push(`${tx.image}1`, `${tx.image}2`, `${tx.image}3`);
+        headers.forEach((h, i) => {
+            const cell = ws.getCell(headerRow, i + 1);
+            cell.value = h;
+            cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E6F64' } };
+            cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+        });
+        PART_EXPORT_COLUMNS.forEach(([, , w], i) => { ws.getColumn(i + 1).width = w; });
+        for (let i = 0; i < imgCols; i++) ws.getColumn(PART_EXPORT_COLUMNS.length + 1 + i).width = 18;
+
+        const border = { style: 'thin', color: { argb: 'FFCFD6D5' } };
+        parts.forEach((p, r) => {
+            const rowNo = headerRow + 1 + r;
+            const row = ws.getRow(rowNo);
+            PART_EXPORT_COLUMNS.forEach(([key], c) => { row.getCell(c + 1).value = p[key] == null ? '' : String(p[key]); });
+            for (let c = 1; c <= totalCols; c++) {
+                row.getCell(c).alignment = { vertical: 'top', wrapText: true };
+                row.getCell(c).border = { top: border, left: border, bottom: border, right: border };
+            }
+            if (!withImages) return;
+            const images = Array.isArray(p.images) ? p.images : [];
+            let hasImage = false;
+            images.slice(0, 3).forEach((src, k) => {
+                const m = /^data:image\/(png|jpe?g|gif);base64,(.+)$/i.exec(String(src || ''));
+                if (!m) {
+                    if (p.imageNone && p.imageNone[k]) row.getCell(PART_EXPORT_COLUMNS.length + 1 + k).value = tx.none;
+                    return;
+                }
+                const ext = m[1].toLowerCase() === 'jpg' ? 'jpeg' : m[1].toLowerCase();
+                const imageId = wb.addImage({ base64: m[2], extension: ext });
+                ws.addImage(imageId, {
+                    tl: { col: PART_EXPORT_COLUMNS.length + k + 0.05, row: rowNo - 1 + 0.05 },
+                    ext: { width: 120, height: 100 },
+                    editAs: 'oneCell',
+                });
+                hasImage = true;
+            });
+            if (hasImage) row.height = 80;
+        });
+        ws.views = [{ state: 'frozen', xSplit: 1, ySplit: headerRow }];
+
+        const buffer = Buffer.from(await wb.xlsx.writeBuffer());
+        // 🗃️ 每次產生的檔案都存進 FA 備案文件池（fa-master/filings.js）；存檔失敗不影響下載
+        try {
+            if (app.locals.saveFaFiling) {
+                app.locals.saveFaFiling(buffer, {
+                    fileName: body.fileName || `${tx.title}_${body.origin || ''}`,
+                    lang, origin: body.origin, customer: body.customer, customerNo: body.customerNo, templateId: body.templateId,
+                    partNos: parts.map(p => p && p.partNo).filter(Boolean),
+                }, req);
+            }
+        } catch (saveErr) {
+            console.error('[fa-filings] save failed:', saveErr);
+        }
+        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        res.setHeader('Content-Disposition', `attachment; filename="parts-query.xlsx"`);
+        res.send(buffer);
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.get('/api/parts/:id', async (req, res) => {
+    try {
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(404).json({ success: false, message: msg(req, 'partNotFound') });
+        }
+        const part = await Part.findById(req.params.id).lean();
+        if (!part) return res.status(404).json({ success: false, message: msg(req, 'partNotFound') });
+        res.json({ success: true, part });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+function partSaveError(req, res, err, data) {
+    if (err && err.code === 11000) {
+        return res.status(409).json({ success: false, message: msg(req, 'partDuplicate', { partNo: data.partNo, customerCode: data.customerCode || '' }) });
+    }
+    return res.status(500).json({ success: false, message: err.message });
+}
+
+app.post('/api/parts', async (req, res) => {
+    const data = pickPartFields(req.body || {});
+    if (!data.partNo || !data.partNo.trim()) {
+        return res.status(400).json({ success: false, message: msg(req, 'partNoRequired') });
+    }
+    try {
+        const email = req.user && req.user.email;
+        const part = await Part.create({ ...data, createdBy: email, updatedBy: email });
+        res.json({ success: true, message: msg(req, 'partSaved'), part: part.toObject() });
+    } catch (err) {
+        partSaveError(req, res, err, data);
+    }
+});
+
+app.put('/api/parts/:id', async (req, res) => {
+    const data = pickPartFields(req.body || {});
+    if (data.partNo !== undefined && !data.partNo.trim()) {
+        return res.status(400).json({ success: false, message: msg(req, 'partNoRequired') });
+    }
+    try {
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(404).json({ success: false, message: msg(req, 'partNotFound') });
+        }
+        const part = await Part.findByIdAndUpdate(
+            req.params.id,
+            { $set: { ...data, updatedBy: req.user && req.user.email } },
+            { returnDocument: 'after', runValidators: true }
+        ).lean();
+        if (!part) return res.status(404).json({ success: false, message: msg(req, 'partNotFound') });
+        res.json({ success: true, message: msg(req, 'partSaved'), part });
+    } catch (err) {
+        partSaveError(req, res, err, data);
+    }
+});
+
+app.delete('/api/parts/:id', async (req, res) => {
+    try {
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(404).json({ success: false, message: msg(req, 'partNotFound') });
+        }
+        const part = await Part.findByIdAndDelete(req.params.id);
+        if (!part) return res.status(404).json({ success: false, message: msg(req, 'partNotFound') });
+        res.json({ success: true, message: msg(req, 'partDeleted') });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
 });
 
 // ========================================================
