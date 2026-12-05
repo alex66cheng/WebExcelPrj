@@ -6,10 +6,19 @@ import { getCurrentLang } from '../i18n/lang';
 // reverse proxy in front of www.mygwsite.com), the API is reached over HTTPS/WSS
 // too, on the :3443 site Caddy proxies to the API's plain-HTTP port 3000 — Google
 // OAuth requires an https:// (or localhost) origin, which is why this matters.
+//
+// When built with a sub-path base (e.g. `vite build --base=/dev/` for
+// https://www.miunomdm.cloud/dev/), nginx proxies the API and WebSocket under that
+// same path on the same origin, so use <origin><base> instead of a separate port.
 const isSecure = window.location.protocol === 'https:';
 const apiPort = isSecure ? 3443 : 3000;
-export const API_BASE = `${isSecure ? 'https' : 'http'}://${window.location.hostname}:${apiPort}`;
-export const WS_BASE = `${isSecure ? 'wss' : 'ws'}://${window.location.hostname}:${apiPort}`;
+const basePath = import.meta.env.BASE_URL.replace(/\/$/, ''); // "" or e.g. "/dev"
+export const API_BASE = basePath
+  ? `${window.location.origin}${basePath}`
+  : `${isSecure ? 'https' : 'http'}://${window.location.hostname}:${apiPort}`;
+export const WS_BASE = basePath
+  ? `${isSecure ? 'wss' : 'ws'}://${window.location.host}${basePath}`
+  : `${isSecure ? 'wss' : 'ws'}://${window.location.hostname}:${apiPort}`;
 
 const TOKEN_STORAGE_KEY = 'webexcelprj_auth_token';
 

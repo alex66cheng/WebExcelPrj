@@ -4014,6 +4014,7 @@ app.get('/api/spreadsheet/cell-log-collections', async (req, res) => {
 });
 
 // 🌟 伺服器啟動監聯
-server.listen(3000, () => {
-    console.log(`🚀 Final Data Server running at http://localhost:3000`);
+const PORT = Number(process.env.PORT) || 3000;
+server.listen(PORT, process.env.HOST, () => {
+    console.log(`🚀 Final Data Server running at http://${process.env.HOST || "localhost"}:${PORT}`);
 });
